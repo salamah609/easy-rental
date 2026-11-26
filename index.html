@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Easy Rental — Rent a car in minutes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🚗 <span>Easy Rental</span></div>
+    <nav>
+      <button class="tab active" data-view="browse">Browse cars</button>
+      <button class="tab" data-view="bookings">My bookings <span id="bookingCount" class="badge">0</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Browse view -->
+    <section id="view-browse" class="view active">
+      <div class="hero">
+        <h1>Rent a car in minutes</h1>
+        <p>Pick a car, choose your dates, and you're done.</p>
+      </div>
+
+      <div class="filters">
+        <input id="search" type="search" placeholder="Search by name…" />
+        <select id="typeFilter">
+          <option value="all">All types</option>
+          <option value="Economy">Economy</option>
+          <option value="Sedan">Sedan</option>
+          <option value="SUV">SUV</option>
+          <option value="Luxury">Luxury</option>
+          <option value="Van">Van</option>
+        </select>
+        <label class="price">
+          Max / day: <strong id="maxPriceLabel">$150</strong>
+          <input id="maxPrice" type="range" min="20" max="150" step="5" value="150" />
+        </label>
+      </div>
+
+      <div id="carGrid" class="grid"></div>
+      <p id="noResults" class="empty hidden">No cars match your filters.</p>
+    </section>
+
+    <!-- Bookings view -->
+    <section id="view-bookings" class="view">
+      <h2>My bookings</h2>
+      <div id="bookingList"></div>
+      <p id="noBookings" class="empty">You don't have any bookings yet.</p>
+    </section>
+  </main>
+
+  <!-- Booking modal -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button class="close" id="closeModal" aria-label="Close">×</button>
+      <div id="modalCar" class="modal-car"></div>
+      <form id="bookingForm">
+        <div class="row">
+          <label>Pick-up date<input type="date" id="startDate" required /></label>
+          <label>Return date<input type="date" id="endDate" required /></label>
+        </div>
+        <label>Full name<input type="text" id="custName" required placeholder="e.g. Ali Haddad" /></label>
+        <label>Phone<input type="tel" id="custPhone" required placeholder="e.g. 70 123 456" /></label>
+        <label class="check"><input type="checkbox" id="insurance" /> Add full insurance (+$12 / day)</label>
+        <div class="summary" id="summary">Choose your dates to see the total.</div>
+        <p class="error hidden" id="formError"></p>
+        <button type="submit" class="primary">Confirm booking</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <footer>Easy Rental · bookings are saved in this browser</footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
