@@ -22,9 +22,17 @@ function viewCustomers(route) {
   if (route.id) return customerProfile(route);
   const stats = statsMap();
   const f = route.query.f || "all";
-  const rows = S.customers.filter((c) => f === "all" ? true : f === "alerts" ? !!custAlerts(c, stats[c.id]) : f === "debt" ? num((stats[c.id] || {}).outstanding) > 0.009 : f === "blacklisted" ? c.blacklisted : true);
+  const sq = (route.query.q || "").trim();
+  if (sq && S.customersTruncated) {
+    const { data } = ER.useAsync("custSearch:" + sq, () => ER.searchCustomers(sq));
+    if (!data) return ER.loading();
+  }
+  const pool = sq ? S.customers.filter((c) => [c.name, c.phone, c.id_number, c.license_no].join(" ").toLowerCase().includes(sq.toLowerCase())) : S.customers;
+  const rows = pool.filter((c) => f === "all" ? true : f === "alerts" ? !!custAlerts(c, stats[c.id]) : f === "debt" ? num((stats[c.id] || {}).outstanding) > 0.009 : f === "blacklisted" ? c.blacklisted : true);
   return `<div class="page-head"><h1>${tt("nav_customers")}</h1>${ER.canWrite("customers.manage") ? `<button class="btn" data-act="custForm">＋ ${tt("addCustomer")}</button>` : ""}</div>
   <div class="chips">${[["all", t("all")], ["alerts", t("withAlerts")], ["debt", t("withBalance")], ["blacklisted", t("blacklisted")]].map(([k, l]) => `<a class="chip ${f === k ? "on" : ""}" href="${ER.href("customers?f=" + k)}">${esc(l)}</a>`).join("")}</div>
+  ${S.customersTruncated ? `<form class="toolbar" id="custSearchForm"><div class="info-box">${tt("customersTruncated", { n: ER.CUSTOMER_PAGE })}</div>
+    <input type="search" name="q" value="${esc(sq)}" placeholder="${tt("searchCustomer")}" aria-label="${tt("searchCustomer")}"><button class="btn sm sec" type="submit">${tt("search")}</button></form>` : ""}
   ${ER.table("customers", { rows, rowAct: "openCust", exportName: "customers", defaultSort: ["name", 1], empty: t("noCustomersYet"),
     search: (c) => [c.name, c.phone, c.email, c.id_number, c.license_no, c.nationality].join(" "),
     cols: [
@@ -39,6 +47,11 @@ function viewCustomers(route) {
 }
 
 function customerProfile(route) {
+  if (!ER.custById(route.id) && S.customersTruncated) {
+    const { data, loading } = ER.useAsync("cust:" + route.id, async () => ER.check(await sb.from("customers").select("*").eq("id", route.id).maybeSingle()));
+    if (loading) return ER.loading();
+    if (data && !data.__error) S.customers.push(data);
+  }
   const c = ER.custById(route.id);
   if (!c) return ER.empty(t("notFound"), `<a class="btn sec" href="${ER.href("customers")}">${tt("back")}</a>`);
   const tab = route.sub || "overview";
@@ -76,6 +89,7 @@ function customerProfile(route) {
   ${ER.tabsBar(tabs, tab, "customers/" + c.id)}<section class="tab-body">${body}</section>`;
 }
 
+ER.forms.custSearchForm = (f) => ER.go("customers?q=" + encodeURIComponent(f.q.value.trim()));
 ER.actions.openCust = (el) => ER.go("customers/" + el.dataset.id);
 ER.actions.custForm = (el) => {
   const c = el.dataset.id ? ER.custById(el.dataset.id) : {};

@@ -222,9 +222,14 @@ ER.changes["form:rentalForm"] = (el) => {
   updateRentalSummary();
 };
 ER.changes["input:rentalForm"] = () => updateRentalSummary();
-ER.changes["input:custFilter"] = (el) => {
-  const f = ER.$("#rentalForm"); const q = el.value.toLowerCase(); const cur = f.customer_id.value;
+const fillCustomerOptions = (q) => {
+  const f = ER.$("#rentalForm"); if (!f) return; const cur = f.customer_id.value; q = q.toLowerCase();
   f.customer_id.innerHTML = customerOptions().filter(([v, l], i) => i < 2 || v === cur || l.toLowerCase().includes(q)).map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
+};
+const serverCustomerSearch = ER.debounce(async (q) => { try { await ER.searchCustomers(q); fillCustomerOptions(q); } catch (e) { ER.fail(e); } }, 350);
+ER.changes["input:custFilter"] = (el) => {
+  fillCustomerOptions(el.value);
+  if (S.customersTruncated) serverCustomerSearch(el.value); // not every customer is loaded: also search the server
 };
 ER.actions.rentalMode = (el) => {
   const f = ER.$("#rentalForm"); f.status.value = el.dataset.v;

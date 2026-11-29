@@ -193,6 +193,12 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(d.customers.length === 2, "customer added");
   await go("customers?f=alerts");
   ok(/الرخصة منتهية/.test(await mainText()), "expired licence alert shown");
+  // large-tenant path: only part of the customers are loaded; search goes to the server
+  await page.evaluate(async () => { window.ER.CUSTOMER_PAGE = 1; await window.ER.reload(); });
+  ok(await page.evaluate(() => window.ER.S.customers.length === 1 && window.ER.S.customersTruncated), "customer list truncated to page size");
+  await go("customers?q=Sara"); await page.waitForTimeout(400);
+  ok(/Sara/.test(await mainText()), "server-side customer search finds unloaded customer");
+  await page.evaluate(async () => { window.ER.CUSTOMER_PAGE = 5000; await window.ER.reload(); });
   await go("team/members");
   await page.click("button[data-act=inviteForm]"); await submit("#inviteForm");
   d = await db();

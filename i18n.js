@@ -186,6 +186,7 @@ const D = {
   cal_day: ["Day", "يوم"], cal_week: ["Week", "أسبوع"], cal_month: ["Month", "شهر"], today: ["Today", "اليوم"], freeOn: ["Free on", "متاحة في"],
   dow0: ["Mon", "إثن"], dow1: ["Tue", "ثلا"], dow2: ["Wed", "أرب"], dow3: ["Thu", "خمي"], dow4: ["Fri", "جمع"], dow5: ["Sat", "سبت"], dow6: ["Sun", "أحد"],
   // customers
+  customersTruncated: ["Showing the first {n} customers. Search to find any other customer.", "يتم عرض أول {n} زبون. استعمل البحث للوصول إلى أي زبون آخر."],
   addCustomer: ["Add customer", "إضافة زبون"], editCustomer: ["Edit customer", "تعديل الزبون"], noCustomersYet: ["No customers yet.", "لا يوجد زبائن بعد."], blacklisted: ["Blacklisted", "قائمة سوداء"],
   licenseExpired: ["Licence expired", "الرخصة منتهية"], licenseExpiring: ["Licence expiring", "الرخصة تنتهي قريباً"], missingDocs: ["Missing documents", "مستندات ناقصة"], owes: ["Owes", "عليه"],
   withBalance: ["With balance", "عليهم مبالغ"], rentals: ["Rentals", "الإيجارات"], totalSpent: ["Total spent", "مجموع الإنفاق"], totalPaid: ["Total paid", "مجموع المدفوع"], outstanding: ["Outstanding", "مبالغ مستحقة"],

@@ -160,6 +160,15 @@ ER.selectCompany = async (id) => {
   await ER.loadCompanyData();
 };
 
+ER.CUSTOMER_PAGE = 5000; // customers loaded up front; larger companies search the server
+// server-side customer search (name, phone, ID, licence) — merges results into S.customers so lookups keep working
+ER.searchCustomers = async (q) => {
+  const clean = String(q || "").replace(/[,()%*]/g, " ").trim(); if (clean.length < 2) return [];
+  const rows = ER.check(await sb.from("customers").select("*").eq("company_id", S.company.id)
+    .or(`name.ilike.%${clean}%,phone.ilike.%${clean}%,id_number.ilike.%${clean}%,license_no.ilike.%${clean}%`).order("name").limit(50)) || [];
+  for (const r of rows) if (!S.customers.some((c) => c.id === r.id)) S.customers.push(r);
+  return rows;
+};
 ER.loadCompanyData = async () => {
   const cid = S.company.id;
   const [perms, plan, branches] = await Promise.all([
@@ -172,7 +181,7 @@ ER.loadCompanyData = async () => {
   const recent = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 19) + "Z";
   const q = {
     cars: sb.from("cars").select("*").eq("company_id", cid).order("name"),
-    customers: ER.can("customers.view") ? sb.from("customers").select("*").eq("company_id", cid).order("name").limit(5000) : null,
+    customers: ER.can("customers.view") ? sb.from("customers").select("*").eq("company_id", cid).order("name").limit(ER.CUSTOMER_PAGE) : null,
     open: ER.can("rentals.view") ? sb.from("rentals").select("*").eq("company_id", cid)
       .or(`status.in.(reserved,active),actual_return_at.gte.${recent}`).order("pickup_at", { ascending: false }).limit(2000) : null,
     insurances: sb.from("car_insurances").select("*").eq("company_id", cid).order("end_date"),
@@ -184,6 +193,7 @@ ER.loadCompanyData = async () => {
   const keys = Object.keys(q);
   const res = await Promise.all(keys.map((k) => q[k] || Promise.resolve({ data: [] })));
   keys.forEach((k, i) => { if (res[i].error) throw res[i].error; S[k] = res[i].data || []; });
+  S.customersTruncated = S.customers.length >= ER.CUSTOMER_PAGE;
   // open bookings + rentals returned in the last 60 days (older history is queried on demand)
   S.open = S.open.filter((r) => r.status !== "cancelled");
 };
