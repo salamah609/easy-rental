@@ -102,6 +102,12 @@ function calcReturn(r, f) {
   return { days, base, extraKm, extraKmCharge, total, balance };
 }
 const insLabel = (k) => t("ins" + k);
+const INS_KINDS = ["CP", "MO", "FC"]; // CP = mandatory, MO & FC = optional
+function latestIns(carId, kind) {
+  return S.insurances.filter((i) => i.car_id === carId && i.kind === kind)
+    .sort((a, b) => String(b.end_date).localeCompare(String(a.end_date)))[0] || null;
+}
+function hasValidCP(carId) { const i = latestIns(carId, "CP"); return !!(i && i.end_date >= today() && i.start_date <= today()); }
 
 // ---------------------------------------------------------------- data
 async function loadMemberships() {
@@ -319,7 +325,7 @@ function carItem(c) {
     <div class="main"><div class="t">${esc(c.name)}</div>
       <div class="s"><span dir="ltr">${esc(c.plate)}</span>${c.year ? " · " + esc(c.year) : ""}${c.color ? " · " + esc(c.color) : ""}</div>
       <div class="s">${c.odometer_km !== null ? `<span dir="ltr">${esc(num(c.odometer_km).toLocaleString("en-US"))} km</span> · ` : ""}${fuelBar(c.fuel_level)}</div></div>
-    <div class="side">${statusBadge(st)}<div class="amt">${money(c.daily_rate)}</div><div class="s">/ ${esc(t("day"))}</div></div>
+    <div class="side">${statusBadge(st)}${hasValidCP(c.id) ? "" : `<div><span class="badge b-bad">${esc(t("noCP"))}</span></div>`}<div class="amt">${money(c.daily_rate)}</div><div class="s">/ ${esc(t("day"))}</div></div>
   </div>`;
 }
 
@@ -386,6 +392,16 @@ function carForm(id) {
     <label class="f">${esc(t("damages"))}<input name="damages" value="${esc(damagesToText(c.damages))}"></label>
     <label class="f">${esc(t("notes"))}<textarea name="notes" maxlength="2000">${esc(c.notes || "")}</textarea></label>
     <label class="f check"><input type="checkbox" name="maintenance" ${c.maintenance ? "checked" : ""}> ${esc(t("inMaintenance"))}</label>
+    <div class="section-title" style="margin-bottom:0">🛡️ ${esc(t("insurance"))}</div>
+    ${INS_KINDS.map((k) => {
+      const i = (id && latestIns(id, k)) || {}; const req = k === "CP";
+      return `<div class="summary"><div class="t" style="margin-bottom:6px"><b>${esc(insLabel(k))}</b>${req ? " *" : ""}</div>
+        <div class="grid2">
+          <label class="f">${esc(t("from"))}<input name="ins_${k}_start" type="date" ${req ? "required" : ""} value="${esc(i.start_date || "")}"></label>
+          <label class="f">${esc(t("to"))}<input name="ins_${k}_end" type="date" ${req ? "required" : ""} value="${esc(i.end_date || "")}"></label>
+        </div></div>`;
+    }).join("")}
+    <p class="err hidden" id="carErr"></p>
     <button class="btn block" type="submit">${esc(t("save"))}</button>
   </form>`);
 }
@@ -401,9 +417,38 @@ async function saveCar(form) {
     extra_km_rate: optNum(fd.get("extra_km_rate")), damages: textToDamages(fd.get("damages")),
     notes: fd.get("notes").trim() || null, maintenance: fd.get("maintenance") === "on",
   };
-  const q = id ? sb.from("cars").update(row).eq("id", id) : sb.from("cars").insert({ ...row, company_id: S.company.id });
-  const { error } = await q; if (error) throw error;
+  $("#carErr").classList.add("hidden");
+  // validate insurance dates before saving anything
+  const ins = {};
+  for (const k of INS_KINDS) {
+    const st = fd.get(`ins_${k}_start`) || "", en = fd.get(`ins_${k}_end`) || "";
+    if (k === "CP" && (!st || !en)) return carErr(t("cpRequired"));
+    if (!!st !== !!en) return carErr(t("insBothDates") + " (" + k + ")");
+    if (st && en < st) return carErr(t("insEndBefore") + " (" + k + ")");
+    ins[k] = st ? { start_date: st, end_date: en } : null;
+  }
+  let carId = id;
+  if (id) {
+    const { error } = await sb.from("cars").update(row).eq("id", id); if (error) throw error;
+  } else {
+    const { data, error } = await sb.from("cars").insert({ ...row, company_id: S.company.id }).select("id").single();
+    if (error) throw error; carId = data.id;
+  }
+  for (const k of INS_KINDS) {
+    const cur = id ? latestIns(id, k) : null; const v = ins[k];
+    let res = null;
+    if (v && cur) {
+      if (cur.start_date !== v.start_date || cur.end_date !== v.end_date) res = await sb.from("car_insurances").update(v).eq("id", cur.id);
+    } else if (v) {
+      res = await sb.from("car_insurances").insert({ ...v, kind: k, car_id: carId, company_id: S.company.id });
+    } else if (cur && k !== "CP") {
+      res = await sb.from("car_insurances").delete().eq("id", cur.id);
+    }
+    if (res && res.error) throw res.error;
+  }
+  return true;
 }
+function carErr(msg) { const e = $("#carErr"); e.textContent = msg; e.classList.remove("hidden"); return false; }
 
 // ---------------------------------------------------------------- customers
 function custItem(c) {
@@ -529,10 +574,11 @@ function updateRentalSummary() {
   const f = $("#rentalForm"); if (!f) return;
   const s = f.start_date.value, d = f.due_date.value, rate = num(f.daily_rate.value);
   $("#newCust").classList.toggle("hidden", !!f.customer_id.value);
+  const cpWarn = f.car_id.value && !hasValidCP(f.car_id.value) ? `<div class="ln" style="color:var(--bad)"><b>⚠️ ${esc(t("noCP"))}</b></div>` : "";
   f.c_name.required = !f.customer_id.value;
-  if (!s || !d || d <= s) { $("#rentalSum").innerHTML = `<span class="info">${esc(t("dateOrder"))}</span>`; return; }
+  if (!s || !d || d <= s) { $("#rentalSum").innerHTML = cpWarn + `<span class="info">${esc(t("dateOrder"))}</span>`; return; }
   const days = rentDays(s, d);
-  $("#rentalSum").innerHTML = `
+  $("#rentalSum").innerHTML = cpWarn + `
     <div class="ln"><span>${days} ${esc(t("days"))} × ${money(rate)}</span><span>${money(days * rate)}</span></div>
     <div class="ln"><span>${esc(t("advancePaid"))}</span><span>− ${money(f.advance_paid.value)}</span></div>
     <div class="ln big"><span>${esc(t("balance"))}</span><span>${money(days * rate - num(f.advance_paid.value))}</span></div>`;
@@ -708,14 +754,14 @@ function insItem(i) {
   </div>`;
 }
 function insForm(id, carId) {
-  const i = id ? S.insurances.find((x) => x.id === id) : { car_id: carId, kind: "CO", start_date: today(), end_date: addDays(today(), 365) };
+  const i = id ? S.insurances.find((x) => x.id === id) : { car_id: carId, kind: "CP", start_date: today(), end_date: addDays(today(), 365) };
   const ro = !(isOwner() && canWrite());
   openSheet(t("insurance"), `
   <form class="form" id="insForm" data-id="${esc(id || "")}">
     <fieldset style="border:0;padding:0;margin:0" class="form" ${ro ? "disabled" : ""}>
     <label class="f">${esc(t("car"))} *<select name="car_id" required>${S.cars.map((c) => `<option value="${esc(c.id)}" ${c.id === i.car_id ? "selected" : ""}>${esc(c.name)} — ${esc(c.plate)}</option>`).join("")}</select></label>
     <div class="grid2">
-      <label class="f">${esc(t("kind"))}<select name="kind">${["CO", "MO", "FC"].map((k) => `<option value="${k}" ${i.kind === k ? "selected" : ""}>${esc(insLabel(k))}</option>`).join("")}</select></label>
+      <label class="f">${esc(t("kind"))}<select name="kind">${INS_KINDS.map((k) => `<option value="${k}" ${i.kind === k ? "selected" : ""}>${esc(insLabel(k))}</option>`).join("")}</select></label>
       <label class="f">${esc(t("insurer"))}<input name="insurer" maxlength="120" value="${esc(i.insurer || "")}"></label>
       <label class="f">${esc(t("startDate"))} *<input name="start_date" type="date" required value="${esc(i.start_date || "")}"></label>
       <label class="f">${esc(t("endDate"))} *<input name="end_date" type="date" required value="${esc(i.end_date || "")}"></label>
@@ -897,7 +943,7 @@ document.addEventListener("submit", async (e) => {
         if (error) throw error;
         await loadMemberships(); await selectCompany(data); S.view = "dashboard"; render(); toast(t("saved")); return;
       }
-      case "carForm": await saveCar(f); break;
+      case "carForm": if (!(await saveCar(f))) return; break;
       case "custForm": await saveCustomer(f); break;
       case "insForm": await saveIns(f); break;
       case "companyForm": await saveCompany(f); toast(t("saved")); render(); return;
