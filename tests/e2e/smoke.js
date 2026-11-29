@@ -132,6 +132,11 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await submit("#payForm");
   d = await db();
   ok(d.rentals[0].paid_total === 30, "LBP payment converted at 89,500 (paid 20 + 10)");
+  // applying more deposit than the balance is refused (would become an overpayment)
+  await page.click(".tab-body button[data-act=payForm][data-kind=deposit_applied]"); await page.waitForSelector("#payForm");
+  await page.fill("#payForm [name=p_amount]", "199"); await submit("#payForm");
+  ok(/remaining balance|المبلغ المتبقي/.test(await page.locator("#payForm .form-err").innerText().catch(() => "")), "deposit applied above the balance is refused");
+  await page.click("#modalRoot [data-act=close]");
 
   // ---- extend
   await go("rentals/" + rid);

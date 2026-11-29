@@ -39,3 +39,15 @@ test("placeholders match between languages", () => {
   const bad = Object.keys(en).filter((k) => { const p = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(","); return p(en[k]) !== p(ar[k]); });
   assert.deepEqual(bad, []);
 });
+
+test("service worker caches only files that exist", () => {
+  const sw = fs.readFileSync(path.join(__dirname, "../../sw.js"), "utf8");
+  const list = JSON.parse("[" + sw.match(/const SHELL = \[([\s\S]*?)\];/)[1].replace(/,\s*$/, "") + "]");
+  const missing = list.filter((f) => f !== "./" && !fs.existsSync(path.join(__dirname, "../..", f)));
+  assert.deepEqual(missing, []);
+  // every script the pages load is cached for offline start
+  for (const page of ["index.html", "book.html"]) {
+    const html = fs.readFileSync(path.join(__dirname, "../..", page), "utf8");
+    for (const m of html.matchAll(/<script src="([^"]+)"/g)) assert.ok(list.includes(m[1]), `${page}: ${m[1]} not cached`);
+  }
+});

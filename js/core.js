@@ -131,13 +131,16 @@ ER.errMsg = (e) => {
   if (hint.startsWith("plan_limit")) return t("errPlanLimit");
   if (hint === "vehicle_unavailable") return t("errVehicleUnavailable");
   if (hint === "plan_feature") return t("errPlanFeature");
+  if (hint === "exceeds_deposit") return t("exceedsDeposit");
+  if (hint === "exceeds_paid") return t("exceedsPaid");
   if (code === "23505") return t("errDuplicate");
   if (code === "42501" || /row-level security|permission denied/.test(msg)) return t("errForbidden");
   if (code === "23514") return t("errInvalid") + (msg ? ": " + msg : "");
   if (/Failed to fetch|NetworkError|Load failed/.test(msg)) return t("offline");
   return msg;
 };
-ER.fail = (e) => { console.error(e); ER.toast(ER.errMsg(e), "bad"); };
+// user-input validation (plain Error without a server code) is not a crash: warn instead of error
+ER.fail = (e) => { (e && e.constructor === Error && !e.code ? console.warn : console.error)(e); ER.toast(ER.errMsg(e), "bad"); };
 ER.check = (res) => { if (res && res.error) throw res.error; return res ? res.data : null; };
 
 // ---------------------------------------------------------------- data

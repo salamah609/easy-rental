@@ -25,9 +25,16 @@ Deno.serve(async (req) => {
   const { company_id, to, text } = body;
   if (!company_id || !to || !text || !/^\d{6,15}$/.test(to) || text.length > 4000) return json({ error: "invalid request" }, 400);
 
-  // membership check through RLS (the user can only see their own memberships)
+  // membership + permission check through RLS: only staff who can see bookings or customers may message customers
+  // (audit fix: previously any member, e.g. maintenance staff, could send through the company's account).
+  // NOTE: this version must be redeployed; the deployed v1 does not have the permission check yet.
   const { data: m } = await userClient.from("memberships").select("role").eq("company_id", company_id).eq("user_id", user.id).maybeSingle();
   if (!m) return json({ error: "forbidden" }, 403);
+  if (m.role !== "owner") {
+    const { data: perms } = await userClient.from("role_permissions").select("permission").eq("company_id", company_id).eq("role", m.role)
+      .in("permission", ["rentals.view", "customers.view"]);
+    if (!perms || !perms.length) return json({ error: "forbidden" }, 403);
+  }
 
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: feat } = await admin.from("companies").select("plan, plans(features)").eq("id", company_id).single();

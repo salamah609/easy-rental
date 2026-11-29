@@ -133,6 +133,7 @@ const D = {
   pkHint_deposit_applied: ["Use part of the held deposit to pay the rental (no new cash).", "استعمال جزء من التأمين لتسديد الإيجار (بدون نقد جديد)."],
   voided: ["Voided", "ملغى"], valid: ["Valid", "صالح"], receipt: ["Receipt", "إيصال"], void: ["Void", "إلغاء"], reference: ["Reference", "المرجع"], referenceHint: ["Bank ref., card slip…", "رقم التحويل، إيصال البطاقة…"],
   amountPositive: ["Amount must be greater than zero", "يجب أن يكون المبلغ أكبر من صفر"], exceedsDeposit: ["Exceeds the deposit held", "أكبر من التأمين المحفوظ"], exceedsPaid: ["Exceeds the amount paid", "أكبر من المبلغ المدفوع"],
+  exceedsBalance: ["More than the remaining balance — return the rest of the deposit instead", "أكبر من المبلغ المتبقي — أرجِع باقي التأمين بدلاً من ذلك"],
   paymentSaved: ["Payment saved — receipt #{n}", "تم حفظ الدفعة — إيصال رقم {n}"], voidPayment: ["Void payment", "إلغاء الدفعة"],
   voidPaymentMsg: ["Payments are never deleted. Voiding keeps the record in the audit log and removes it from totals.", "لا تُحذف الدفعات أبداً. الإلغاء يحفظ السجل ويستثنيه من المجاميع."], receivedBy: ["Received by", "استلمها"],
   currentReturn: ["Current return", "موعد الإرجاع الحالي"], newReturn: ["New return date & time", "موعد الإرجاع الجديد"], repriceExtension: ["Recalculate the price for the new period", "إعادة حساب السعر للفترة الجديدة"],

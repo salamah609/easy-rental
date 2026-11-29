@@ -447,6 +447,8 @@ ER.forms.payForm = async (f) => {
   if (amount <= 0) throw new Error(t("amountPositive"));
   if ((kind === "deposit_out" || kind === "deposit_applied") && base > num(r.deposit_held) + 0.009) throw new Error(t("exceedsDeposit"));
   if (kind === "refund" && base > num(r.paid_total) + 0.009) throw new Error(t("exceedsPaid"));
+  // applying more deposit than is owed would turn the deposit into an overpayment
+  if (kind === "deposit_applied" && base > Math.max(0, ER.balance(r)) + 0.009) throw new Error(t("exceedsBalance"));
   const p = ER.check(await sb.from("payments").insert({ company_id: S.company.id, rental_id: r.id, kind, method: kind === "deposit_applied" ? "other" : f.method.value,
     currency: f.p_currency.value, exchange_rate: rate, amount, paid_at: ER.fromLocalInput(f.paid_at.value), reference: ER.optStr(f.reference.value),
     note: ER.optStr(f.note.value), created_by: S.user.id }).select().single());
