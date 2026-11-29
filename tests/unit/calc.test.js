@@ -136,3 +136,21 @@ test("templates and WhatsApp numbers", () => {
   assert.equal(c.waNumber("0096170123456"), "96170123456");
   assert.equal(c.waNumber("70123456"), "96170123456");
 });
+
+test("time zones: company wall clock, independent of the machine time zone", () => {
+  // Beirut is UTC+2 in winter, UTC+3 in summer (DST)
+  assert.equal(c.zonedToIso("2026-01-15T10:00", "Asia/Beirut"), "2026-01-15T08:00:00.000Z");
+  assert.equal(c.zonedToIso("2026-07-15T10:00", "Asia/Beirut"), "2026-07-15T07:00:00.000Z");
+  assert.deepEqual(c.zonedParts("2026-01-15T22:30:00Z", "Asia/Beirut"), { date: "2026-01-16", time: "00:30", dow: 4 });
+  assert.equal(c.zonedParts("2026-07-15T07:00:00Z", "Asia/Beirut").time, "10:00");
+  assert.equal(c.zonedToIso("2026-03-10T09:15", "America/New_York"), "2026-03-10T13:15:00.000Z");
+  assert.equal(c.zonedToIso("2026-01-15", "Asia/Dubai"), "2026-01-14T20:00:00.000Z", "date only = midnight");
+  // round trip for every hour of a DST-change day
+  for (let h = 0; h < 24; h++) {
+    const iso = new Date(Date.UTC(2026, 2, 28, h)).toISOString();
+    const p = c.zonedParts(iso, "Asia/Beirut");
+    assert.equal(c.zonedToIso(`${p.date}T${p.time}`, "Asia/Beirut"), iso);
+  }
+  assert.equal(c.isoAddDays("2026-02-28", 1), "2026-03-01");
+  assert.equal(c.isoDow("2026-11-30"), 0, "Monday");
+});

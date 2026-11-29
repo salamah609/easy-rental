@@ -22,7 +22,10 @@ const t = (k) => T[L][k] || T.en[k] || k;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = (s) => document.querySelector(s);
 const pad = (n) => String(n).padStart(2, "0");
-const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// times on this page are the rental office's local time (company time zone)
+const tz = () => (co && co.timezone) || "Asia/Beirut";
+const local = (d) => { const p = calc.zonedParts(d, tz()); return `${p.date}T${p.time}`; };
+const parse = (v) => (v ? new Date(calc.zonedToIso(v, tz())) : null);
 const money = (n) => `${esc(co.currency)} ${(Math.round(n * 100) / 100).toLocaleString("en-US")}`;
 const pub = (p) => (p ? sb.storage.from("public-assets").getPublicUrl(p).data.publicUrl : null);
 function toast(m) { const el = $("#toast"); el.textContent = m; el.className = "toast bad"; setTimeout(() => el.classList.add("hidden"), 4000); }
@@ -64,7 +67,7 @@ function render() {
   } else if (state.searched) body += `<div class="empty">${t("none")}</div>`;
   $("#book").innerHTML = head() + body;
 }
-const fmt = (d) => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmt = (d) => { const p = calc.zonedParts(d, tz()); const [y, m, dd] = p.date.split("-"); return `${dd}/${m}/${y} ${p.time}`; };
 
 document.addEventListener("click", (e) => {
   if (e.target.id === "lang") { L = L === "ar" ? "en" : "ar"; render(); }
@@ -75,7 +78,7 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault(); const f = e.target; const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
     if (f.id === "searchForm") {
-      const from = new Date(f.from.value), to = new Date(f.to.value);
+      const from = parse(f.from.value), to = parse(f.to.value);
       if (!(to > from)) { toast(t("dates")); return; }
       Object.assign(state, { from, to, loc: f.loc.value, searched: true });
       const { data, error } = await sb.rpc("public_available_cars", { p_slug: slug, p_from: from.toISOString(), p_to: to.toISOString() });

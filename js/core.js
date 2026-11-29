@@ -49,18 +49,24 @@ ER.money = (n, cur) => `<span class="money" dir="ltr">${esc(cur && cur !== ER.ba
 ER.moneyText = (n, cur) => `${cur && cur !== ER.baseCur() ? cur : ER.curSymbol()} ${fmtNum(n)}`;
 
 const pad = (n) => String(n).padStart(2, "0");
-ER.today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-ER.addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+// All dates/times are shown and entered in the company's time zone (default Asia/Beirut), not the browser's,
+// so every user sees the same office times and day boundaries match the server's reports.
+ER.tz = () => (S.company && S.company.timezone) || "Asia/Beirut";
+const zp = (iso) => ER.calc.zonedParts(iso, ER.tz());
+ER.today = () => zp(new Date()).date;
+ER.addDays = ER.calc.isoAddDays;
 ER.diffDays = (a, b) => Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000);
-ER.localDate = (iso) => { if (!iso) return null; const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+ER.localDate = (iso) => (iso ? zp(iso).date : null);
 ER.fmtDate = (iso) => { if (!iso) return "—"; const s = String(iso); const d = s.length > 10 ? ER.localDate(s) : s; const [y, m, dd] = d.split("-"); return `${dd}/${m}/${y}`; };
-ER.fmtTime = (iso) => { if (!iso) return ""; const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+ER.fmtTime = (iso) => (iso ? zp(iso).time : "");
 ER.fmtDateTime = (iso) => (iso ? `${ER.fmtDate(iso)} <span dir="ltr">${ER.fmtTime(iso)}</span>` : "—");
 ER.fmtDateTimeText = (iso) => (iso ? `${ER.fmtDate(iso)} ${ER.fmtTime(iso)}` : "—");
-// <input type=datetime-local> value <-> ISO
-ER.toLocalInput = (iso) => { if (!iso) return ""; const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-ER.fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
-ER.roundedNow = (addHours = 0) => { const d = new Date(); d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0); d.setHours(d.getHours() + addHours); return d.toISOString(); };
+// <input type=datetime-local> value <-> ISO instant, in the company time zone
+ER.toLocalInput = (iso) => { if (!iso) return ""; const p = zp(iso); return `${p.date}T${p.time}`; };
+ER.fromLocalInput = (v) => (v ? ER.calc.zonedToIso(v, ER.tz()) : null);
+// start of a company-local day as ISO (for date-range queries)
+ER.dayStart = (isoDate) => ER.calc.zonedToIso(isoDate + "T00:00", ER.tz());
+ER.roundedNow = (addHours = 0) => { const t = Date.now(); const r = Math.ceil(t / 1800000) * 1800000 + addHours * 3600000; return new Date(r).toISOString(); };
 ER.fuelBar = (level) => {
   if (level === null || level === undefined || level === "") return "—";
   let h = `<span class="fuel" title="${num(level)}/8" aria-label="${num(level)}/8">`;

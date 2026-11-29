@@ -200,7 +200,34 @@ function waNumber(phone, defaultCc = "961") {
   return d;
 }
 
-const calc = { duration, autoMode, price, lateFee, mileage, sumCharges, rentalTotal, ledger, toBase, fromBase, depreciation,
+// ---- time zones (company time zone, independent of the browser's)
+// Offset (ms) of `tz` from UTC at the given instant.
+function tzOffset(instantMs, tz) {
+  const parts = {};
+  for (const p of new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(instantMs))) parts[p.type] = p.value;
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute, +parts.second);
+  return asUtc - Math.floor(instantMs / 1000) * 1000;
+}
+// Wall-clock parts {date: "YYYY-MM-DD", time: "HH:MM", dow: 0=Mon..6=Sun} of an instant in `tz`.
+function zonedParts(instant, tz) {
+  const ms0 = ms(instant); const d = new Date(ms0 + tzOffset(ms0, tz));
+  const p2 = (n) => String(n).padStart(2, "0");
+  return { date: `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`, time: `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`, dow: (d.getUTCDay() + 6) % 7 };
+}
+// "YYYY-MM-DDTHH:MM" wall-clock time in `tz` -> ISO instant (handles DST: re-checks the offset at the result).
+function zonedToIso(local, tz) {
+  const m = String(local || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); if (!m) return null;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  let t = guess - tzOffset(guess, tz);
+  const off2 = tzOffset(t, tz); if (guess - off2 !== t) t = guess - off2;
+  return new Date(t).toISOString();
+}
+// Calendar arithmetic on "YYYY-MM-DD" strings
+const isoAddDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const isoDow = (iso) => (new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7;
+
+const calc = { tzOffset, zonedParts, zonedToIso, isoAddDays, isoDow, duration, autoMode, price, lateFee, mileage, sumCharges, rentalTotal, ledger, toBase, fromBase, depreciation,
   overlaps, conflicts, reminderBucket, maintenanceStatus, fillTemplate, waNumber, round2, HOUR, DAY };
 if (typeof module !== "undefined" && module.exports) module.exports = calc;
 else { root.ER = root.ER || {}; root.ER.calc = calc; }

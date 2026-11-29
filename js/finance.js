@@ -105,8 +105,8 @@ function financeOverview(per) {
 
 function paymentsTab(per) {
   const { data, loading } = ER.useAsync(`finPay:${per.from}:${per.to}:${S.branchFilter}`, async () => {
-    let q = sb.from("payments").select("*").eq("company_id", S.company.id).gte("paid_at", new Date(per.from + "T00:00").toISOString())
-      .lt("paid_at", new Date(ER.addDays(per.to, 1) + "T00:00").toISOString()).order("paid_at", { ascending: false }).limit(5000);
+    let q = sb.from("payments").select("*").eq("company_id", S.company.id).gte("paid_at", ER.dayStart(per.from))
+      .lt("paid_at", ER.dayStart(ER.addDays(per.to, 1))).order("paid_at", { ascending: false }).limit(5000);
     if (S.branchFilter) q = q.eq("branch_id", S.branchFilter);
     return ER.check(await q);
   });

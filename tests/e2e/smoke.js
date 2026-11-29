@@ -20,7 +20,8 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await new Promise((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}/`;
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  // browser deliberately in another time zone than the company (Asia/Beirut): the app must use the company's
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, timezoneId: "America/New_York" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [];
@@ -76,10 +77,10 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.fill("#rentalForm [name=c_name]", "Ali Haddad");
   await page.fill("#rentalForm [name=c_phone]", "70123456");
   await page.fill("#rentalForm [name=c_lic]", "LIC-9");
-  const start = new Date(Date.now() + 2 * 3600e3), end = new Date(start.getTime() + 3 * 864e5);
-  const loc = (x) => { const p = (n) => String(n).padStart(2, "0"); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
-  await page.fill("#rentalForm [name=pickup_at]", loc(start));
-  await page.fill("#rentalForm [name=return_due_at]", loc(end));
+  // tomorrow 10:00 → +3 days, typed as company (Beirut) wall-clock time
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10), plus3 = new Date(Date.now() + 4 * 864e5).toISOString().slice(0, 10);
+  await page.fill("#rentalForm [name=pickup_at]", tomorrow + "T10:00");
+  await page.fill("#rentalForm [name=return_due_at]", plus3 + "T10:00");
   await page.dispatchEvent("#rentalForm [name=return_due_at]", "change");
   await page.fill("#rentalForm [name=discount]", "10");
   await page.fill("#rentalForm [name=pay_amount]", "20");
@@ -91,6 +92,8 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(d.rentals.length === 1 && d.rentals[0].status === "reserved", "reservation created");
   ok(d.rentals[0].rental_amount === 90 && d.rentals[0].discount === 10, "pricing stored (90, discount 10)");
   ok(d.customers.length === 1, "customer created from booking");
+  const bh = new Date(d.rentals[0].pickup_at).getUTCHours();
+  ok(bh === 7 || bh === 8, `pick-up 10:00 stored as Beirut time, not browser time (UTC hour ${bh})`);
   ok(d.payments.length === 2 && d.rentals[0].paid_total === 20 && d.rentals[0].deposit_held === 100, "advance and deposit recorded separately");
   const rid = d.rentals[0].id;
   ok(page.url().includes("rentals/" + rid), "opened booking detail");
@@ -98,7 +101,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   // conflict check (client side) — second booking same car same time
   await page.click(".actions-bar button[data-act=payForm]").catch(() => {});
   await page.click("[data-act=close]").catch(() => {});
-  await go("calendar?view=week");
+  await go("calendar?view=week&date=" + tomorrow);
   ok(await page.locator(".cal-bar").count() >= 1, "booking bar on calendar");
   await noRawKeys("calendar");
 

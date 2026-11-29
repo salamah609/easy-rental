@@ -405,8 +405,8 @@ ER.changes.adminPlan = async (el) => { ER.check(await sb.rpc("admin_set_plan", {
 ER.actions.adminDates = (el) => ER.sheet(t("dates"), `<form class="form" id="adminDatesForm" data-id="${esc(el.dataset.id)}" data-plan="${esc(el.dataset.plan)}">
   ${ER.field(t("trialEnds"), `<input type="date" name="trial">`)}${ER.field(t("renewsOn"), `<input type="date" name="sub">`, { hint: t("emptyNoExpiry") })}<button class="btn block" type="submit">${tt("save")}</button></form>`);
 ER.forms.adminDatesForm = async (f) => {
-  ER.check(await sb.rpc("admin_set_plan", { p_company: f.dataset.id, p_plan: f.dataset.plan, p_trial_ends: f.trial.value ? new Date(f.trial.value + "T23:59").toISOString() : null,
-    p_subscription_ends: f.sub.value ? new Date(f.sub.value + "T23:59").toISOString() : null }));
+  ER.check(await sb.rpc("admin_set_plan", { p_company: f.dataset.id, p_plan: f.dataset.plan, p_trial_ends: f.trial.value ? ER.fromLocalInput(f.trial.value + "T23:59") : null,
+    p_subscription_ends: f.sub.value ? ER.fromLocalInput(f.sub.value + "T23:59") : null }));
   ER.closeSheet(); ER.invalidate("adminCos"); ER.render();
 };
 

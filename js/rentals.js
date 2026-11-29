@@ -38,8 +38,8 @@ function viewRentals(route) {
     if (st === "open") qb = qb.in("status", ["reserved", "active"]);
     else if (st === "overdue") qb = qb.eq("status", "active").lt("return_due_at", new Date().toISOString());
     else if (st !== "all") qb = qb.eq("status", st);
-    if (from) qb = qb.gte("pickup_at", new Date(from + "T00:00").toISOString());
-    if (to) qb = qb.lt("pickup_at", new Date(ER.addDays(to, 1) + "T00:00").toISOString());
+    if (from) qb = qb.gte("pickup_at", ER.dayStart(from));
+    if (to) qb = qb.lt("pickup_at", ER.dayStart(ER.addDays(to, 1)));
     if (S.branchFilter) qb = qb.eq("branch_id", S.branchFilter);
     if (q) qb = /^\d+$/.test(q) ? qb.or(`contract_no.eq.${q},customer_phone.ilike.%${q}%`) : qb.or(`customer_name.ilike.%${q.replace(/[,()%]/g, " ")}%,customer_phone.ilike.%${q.replace(/[,()%]/g, " ")}%`);
     const { data: rows, count, error } = await qb.order("pickup_at", { ascending: st === "open" || st === "reserved" }).range(page * size, page * size + size - 1);

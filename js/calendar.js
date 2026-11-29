@@ -3,22 +3,21 @@
 "use strict";
 const ER = window.ER, S = ER.S, sb = ER.sb, t = ER.t, tt = ER.tt, esc = ER.esc;
 
+// Window and column boundaries are computed in the company time zone (ER.dayStart), not the browser's.
 function windowFor(view, dateIso) {
-  const d = new Date(dateIso + "T00:00:00");
-  let start, cols, step, label;
-  if (view === "day") { start = d; cols = 24; step = 3600000; label = (i) => String(i).padStart(2, "0"); }
-  else if (view === "week") {
-    const dow = (d.getDay() + 6) % 7; start = new Date(d); start.setDate(d.getDate() - dow);
-    cols = 7; step = 86400000; label = (i) => { const x = new Date(start.getTime() + i * step); return `${t("dow" + ((x.getDay() + 6) % 7))} ${x.getDate()}`; };
-  } else {
-    start = new Date(d.getFullYear(), d.getMonth(), 1);
-    cols = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); step = 86400000; label = (i) => String(i + 1);
-  }
-  // DST-safe end for day columns
-  const end = view === "day" ? new Date(start.getTime() + 86400000) : new Date(start.getFullYear(), start.getMonth(), start.getDate() + cols);
-  return { start, end, cols, step, label };
+  const C = ER.calc;
+  let startIso, cols;
+  if (view === "day") { startIso = dateIso; cols = 24; }
+  else if (view === "week") { startIso = C.isoAddDays(dateIso, -C.isoDow(dateIso)); cols = 7; }
+  else { startIso = dateIso.slice(0, 8) + "01"; const [y, m] = dateIso.split("-").map(Number); cols = new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  const start = new Date(ER.dayStart(startIso));
+  const end = new Date(ER.dayStart(C.isoAddDays(startIso, view === "day" ? 1 : cols)));
+  const colDate = (i) => C.isoAddDays(startIso, i);
+  // start instant of column i (hour for day view, 10:00 for day columns = default pick-up time)
+  const colStart = (i) => view === "day" ? new Date(start.getTime() + i * 3600000) : new Date(ER.fromLocalInput(colDate(i) + "T10:00"));
+  const label = view === "day" ? (i) => String(i).padStart(2, "0") : view === "week" ? (i) => `${t("dow" + i)} ${Number(colDate(i).slice(8))}` : (i) => String(i + 1);
+  return { start, end, cols, colDate, colStart, label, startIso };
 }
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function viewCalendar(route) {
   const view = route.query.view || (window.innerWidth < 700 ? "week" : "month");
@@ -32,23 +31,22 @@ function viewCalendar(route) {
     .limit(3000)));
   const cars = S.cars.filter((c) => c.status !== "sold" && ER.inBranch(c)).sort((a, b) => ER.carName(a).localeCompare(ER.carName(b)));
   const shift = (n) => {
-    const d = new Date(date + "T00:00:00");
-    if (view === "day") d.setDate(d.getDate() + n); else if (view === "week") d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n, 1);
-    return iso(d);
+    if (view === "day") return ER.addDays(date, n);
+    if (view === "week") return ER.addDays(date, 7 * n);
+    const [y, m] = date.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 10);
   };
   const link = (o) => ER.href("calendar?" + new URLSearchParams({ view, date, ...o }).toString());
   const total = w.end - w.start, now = Date.now();
   const pct = (x) => Math.max(0, Math.min(100, ((x - w.start) / total) * 100));
-  const title = view === "month" ? w.start.toLocaleDateString(S.lang === "ar" ? "ar-LB" : "en-GB", { month: "long", year: "numeric" })
-    : view === "week" ? `${ER.fmtDate(iso(w.start))} – ${ER.fmtDate(iso(new Date(w.end - 1)))}` : ER.fmtDate(date);
+  const title = view === "month" ? ER.monthLabel(w.startIso.slice(0, 7))
+    : view === "week" ? `${ER.fmtDate(w.startIso)} – ${ER.fmtDate(w.colDate(6))}` : ER.fmtDate(date);
   let grid = "";
   if (loading) grid = ER.loading();
   else {
     const rentals = (data && !data.__error) ? data : [];
     const head = Array.from({ length: w.cols }, (_, i) => {
-      const cs = new Date(w.start.getTime() + i * w.step);
-      const isToday = view !== "day" && iso(cs) === ER.today();
-      const we = view !== "day" && [5, 6].includes((cs.getDay() + 6) % 7);
+      const isToday = view !== "day" && w.colDate(i) === ER.today();
+      const we = view !== "day" && [5, 6].includes(ER.calc.isoDow(w.colDate(i)));
       return `<div class="cal-h ${isToday ? "today" : ""} ${we ? "we" : ""}">${esc(w.label(i))}</div>`;
     }).join("");
     const nowLine = now > w.start && now < w.end ? `<div class="cal-now" style="inset-inline-start:${pct(now)}%"></div>` : "";
@@ -63,7 +61,7 @@ function viewCalendar(route) {
           <span>#${esc(r.contract_no)} ${esc(r.customer_name)}</span></a>`;
       }).join("");
       const cells = ER.canWrite("rentals.create") && !["out_of_service"].includes(c.status) ? Array.from({ length: w.cols }, (_, i) => {
-        const cs = new Date(w.start.getTime() + i * w.step); if (view !== "day") cs.setHours(10, 0, 0, 0);
+        const cs = w.colStart(i);
         return `<button class="cal-slot" data-act="newRental" data-car="${esc(c.id)}" data-start="${esc(cs.toISOString())}" aria-label="${tt("newBooking")} ${esc(c.plate)} ${esc(w.label(i))}" tabindex="-1"></button>`;
       }).join("") : "";
       return `<div class="cal-row ${c.status === "maintenance" || c.status === "out_of_service" ? "cal-maint" : ""}">
@@ -74,7 +72,7 @@ function viewCalendar(route) {
       : ER.empty(t("noVehiclesYet"));
   }
   // availability right now / for the chosen day
-  const dayStart = new Date(date + "T00:00:00"), dayEnd = new Date(dayStart.getTime() + 86400000);
+  const dayStart = ER.dayStart(date), dayEnd = ER.dayStart(ER.addDays(date, 1));
   const freeToday = cars.filter((c) => !["maintenance", "out_of_service"].includes(c.status) && !ER.calc.conflicts(S.open, c.id, dayStart, dayEnd).length).length;
   return `<div class="page-head"><h1>${tt("nav_calendar")}</h1>${ER.canWrite("rentals.create") ? `<button class="btn" data-act="newRental">＋ ${tt("newBooking")}</button>` : ""}</div>
   <div class="cal-bar-top">
