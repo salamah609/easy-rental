@@ -70,8 +70,11 @@ function customerOptions(selected) {
 function rentalForm(pre) {
   const edit = !!pre.id;
   const r = edit ? pre : null;
-  const firstCar = ER.carById(pre.car_id) || S.cars.find((c) => ["available", "reserved"].includes(c.status)) || S.cars[0] || {};
   const pickup = pre.pickup_at || ER.roundedNow(), ret = pre.return_due_at || new Date(new Date(pickup).getTime() + 86400000).toISOString();
+  // default to a vehicle that is actually free for the proposed period
+  const usable = (c) => !["sold", "out_of_service", "maintenance"].includes(c.status);
+  const firstCar = ER.carById(pre.car_id) || S.cars.find((c) => usable(c) && !calc.conflicts(S.open, c.id, pickup, ret, pre.id).length)
+    || S.cars.find(usable) || S.cars[0] || {};
   const st = settings();
   const charges = (r && r.charges) || [];
   const v = (k, d = "") => esc(r ? r[k] ?? d : pre[k] ?? d);

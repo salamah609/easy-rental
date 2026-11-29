@@ -151,6 +151,8 @@ function auditView(route) {
   return `<div class="toolbar">${ER.select("table", [["", t("allRecords")], ...AUDIT_TABLES.map((x) => [x, t("tbl_" + x)])], tbl, 'data-change="auditTable" aria-label="Table"')}</div>
     ${loading ? ER.loading() : data && !data.__error ? ER.auditList(data.rows) + (pages > 1 ? `<div class="pager"><a class="btn sm sec ${page ? "" : "disabled"}" href="${link({ page: page - 1 })}">‹</a><span>${page + 1} / ${pages}</span><a class="btn sm sec ${page < pages - 1 ? "" : "disabled"}" href="${link({ page: page + 1 })}">›</a></div>` : "") : ""}`;
 }
+ER.changes.theme = (el) => { const v = el.value; ER.lsSet("er_theme", v === "system" ? null : v);
+  if (v === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; };
 ER.changes.auditTable = (el) => ER.go("team/audit?table=" + el.value);
 const HIDE = new Set(["created_at", "company_id", "id"]);
 ER.auditList = (rows) => rows.length ? `<ul class="audit">${rows.map((a) => {
@@ -300,7 +302,8 @@ Content-Type: application/json
       [t("features"), (p.features || []).map((f) => tt("feat_" + f)).join(" · ") || "—"]])}
       <p class="muted small">${tt("subscriptionNote")}</p></div>`;
   } else body = `<form class="form card" id="setAccount"><div class="grid2">${ER.field(t("yourName"), `<input name="display_name" maxlength="80" value="${v(S.membership.display_name)}">`)}
-      ${ER.field(t("email"), `<input readonly dir="ltr" value="${v(S.user.email)}">`)}${ER.field(t("newPassword"), `<input name="password" type="password" minlength="8" autocomplete="new-password" dir="ltr">`, { hint: t("passwordHint") })}</div>
+      ${ER.field(t("email"), `<input readonly dir="ltr" value="${v(S.user.email)}">`)}${ER.field(t("newPassword"), `<input name="password" type="password" minlength="8" autocomplete="new-password" dir="ltr">`, { hint: t("passwordHint") })}
+      ${ER.field(t("theme"), ER.select("theme", [["system", t("themeSystem")], ["light", t("themeLight")], ["dark", t("themeDark")]], ER.lsGet("er_theme") || "system", 'data-change="theme"'))}</div>
       <p class="form-err hidden" role="alert"></p><div class="row between"><div class="row gap-s">${S.memberships.length > 1 || true ? `<button type="button" class="btn sec" data-act="newCompany">＋ ${tt("createCompany")}</button>` : ""}</div><button class="btn" type="submit">${tt("save")}</button></div></form>`;
   return `<div class="page-head"><h1>${tt("nav_settings")}</h1></div><div class="settings-layout"><nav class="settings-nav" aria-label="${tt("nav_settings")}">${visible.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="${ER.href("settings/" + k)}">${esc(l)}</a>`).join("")}</nav><section>${body}</section></div>`;
 }
