@@ -27,7 +27,7 @@ function viewCalendar(route) {
   const { data, loading } = ER.useAsync(key, async () => ER.check(await sb.from("rentals")
     .select("id, car_id, contract_no, customer_name, status, pickup_at, return_due_at, actual_return_at")
     .eq("company_id", S.company.id).neq("status", "cancelled").lt("pickup_at", w.end.toISOString())
-    .or(`actual_return_at.gte.${w.start.toISOString()},and(actual_return_at.is.null,return_due_at.gte.${w.start.toISOString()}),status.eq.active`)
+    .or(`actual_return_at.gte.${ER.pgq(w.start.toISOString())},and(actual_return_at.is.null,return_due_at.gte.${ER.pgq(w.start.toISOString())}),status.eq.active`)
     .limit(3000)));
   const cars = S.cars.filter((c) => c.status !== "sold" && ER.inBranch(c)).sort((a, b) => ER.carName(a).localeCompare(ER.carName(b)));
   const shift = (n) => {

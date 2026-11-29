@@ -41,7 +41,8 @@ function viewRentals(route) {
     if (from) qb = qb.gte("pickup_at", ER.dayStart(from));
     if (to) qb = qb.lt("pickup_at", ER.dayStart(ER.addDays(to, 1)));
     if (S.branchFilter) qb = qb.eq("branch_id", S.branchFilter);
-    if (q) qb = /^\d+$/.test(q) ? qb.or(`contract_no.eq.${q},customer_phone.ilike.%${q}%`) : qb.or(`customer_name.ilike.%${q.replace(/[,()%]/g, " ")}%,customer_phone.ilike.%${q.replace(/[,()%]/g, " ")}%`);
+    if (q) { const like = ER.pgq(`%${q.replace(/[%*_\\]/g, " ")}%`);
+      qb = /^\d+$/.test(q) ? qb.or(`contract_no.eq.${q},customer_phone.ilike.${like}`) : qb.or(`customer_name.ilike.${like},customer_phone.ilike.${like}`); }
     const { data: rows, count, error } = await qb.order("pickup_at", { ascending: st === "open" || st === "reserved" }).range(page * size, page * size + size - 1);
     if (error) throw error;
     return { rows, count };
@@ -250,10 +251,10 @@ ER.actions.newRental = (el) => {
 // find possible duplicates before creating a customer
 ER.findDuplicates = async ({ phone, id_number, license_no }, excludeId) => {
   const ors = [];
-  const clean = (s) => String(s || "").replace(/[,()%]/g, "").trim();
-  if (clean(phone)) ors.push(`phone.eq.${clean(phone)}`);
-  if (clean(id_number)) ors.push(`id_number.ilike.${clean(id_number)}`);
-  if (clean(license_no)) ors.push(`license_no.ilike.${clean(license_no)}`);
+  const clean = (s) => String(s || "").replace(/[%*_\\]/g, "").trim();
+  if (clean(phone)) ors.push(`phone.eq.${ER.pgq(clean(phone))}`);
+  if (clean(id_number)) ors.push(`id_number.ilike.${ER.pgq(clean(id_number))}`);
+  if (clean(license_no)) ors.push(`license_no.ilike.${ER.pgq(clean(license_no))}`);
   if (!ors.length) return [];
   let q = sb.from("customers").select("id, name, phone, id_number, license_no").eq("company_id", S.company.id).or(ors.join(",")).limit(5);
   if (excludeId) q = q.neq("id", excludeId);
@@ -391,7 +392,7 @@ function rentalOverview(r) {
 
 function historyPanel(r) {
   const { data, loading } = ER.useAsync("audit:rental:" + r.id, async () => ER.check(await sb.from("audit_log").select("*").eq("company_id", S.company.id)
-    .in("table_name", ["rentals", "payments", "inspections", "rental_contracts"]).or(`record_id.eq.${r.id},new_data->>rental_id.eq.${r.id},old_data->>rental_id.eq.${r.id}`).order("created_at", { ascending: false }).limit(200)));
+    .in("table_name", ["rentals", "payments", "inspections", "rental_contracts"]).or(`record_id.eq.${ER.pgq(r.id)},new_data->>rental_id.eq.${ER.pgq(r.id)},old_data->>rental_id.eq.${ER.pgq(r.id)}`).order("created_at", { ascending: false }).limit(200)));
   if (loading) return ER.loading();
   return ER.auditList(data || []);
 }

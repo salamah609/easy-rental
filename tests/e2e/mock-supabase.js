@@ -98,7 +98,8 @@ function orPred(expr) {
 }
 function orPred1(p) {
   const m = p.match(/^([\w>-]+?)\.(eq|neq|gt|gte|lt|lte|is|in|ilike)\.(.*)$/); if (!m) return () => true;
-  const [, col, op, val] = m;
+  let [, col, op, val] = m;
+  if (/^".*"$/.test(val)) val = val.slice(1, -1).replace(/\\(["\\])/g, "$1"); // PostgREST quoted value
   return (r) => { const v = col.includes("->>") ? ((r[col.split("->>")[0]] || {})[col.split("->>")[1]]) : r[col]; return cmp(v, op, val === "null" ? null : val); };
 }
 

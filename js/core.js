@@ -25,6 +25,8 @@ const $ = (ER.$ = (sel, root = document) => root.querySelector(sel));
 ER.$$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const esc = (ER.esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
 const num = (ER.num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; });
+// PostgREST filter value inside or()/and(): wrap in double quotes (",", ".", ":", "(", ")" are reserved), escape \ and "
+ER.pgq = (v) => `"${String(v ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 ER.optNum = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
 ER.optStr = (v) => { const s = String(v ?? "").trim(); return s || null; };
 const t = (ER.t = (k, vars) => {
@@ -163,9 +165,10 @@ ER.selectCompany = async (id) => {
 ER.CUSTOMER_PAGE = 5000; // customers loaded up front; larger companies search the server
 // server-side customer search (name, phone, ID, licence) — merges results into S.customers so lookups keep working
 ER.searchCustomers = async (q) => {
-  const clean = String(q || "").replace(/[,()%*]/g, " ").trim(); if (clean.length < 2) return [];
+  const clean = String(q || "").replace(/[%*_\\]/g, " ").trim(); if (clean.length < 2) return [];
+  const like = ER.pgq(`%${clean}%`);
   const rows = ER.check(await sb.from("customers").select("*").eq("company_id", S.company.id)
-    .or(`name.ilike.%${clean}%,phone.ilike.%${clean}%,id_number.ilike.%${clean}%,license_no.ilike.%${clean}%`).order("name").limit(50)) || [];
+    .or(`name.ilike.${like},phone.ilike.${like},id_number.ilike.${like},license_no.ilike.${like}`).order("name").limit(50)) || [];
   for (const r of rows) if (!S.customers.some((c) => c.id === r.id)) S.customers.push(r);
   return rows;
 };
@@ -183,7 +186,7 @@ ER.loadCompanyData = async () => {
     cars: sb.from("cars").select("*").eq("company_id", cid).order("name"),
     customers: ER.can("customers.view") ? sb.from("customers").select("*").eq("company_id", cid).order("name").limit(ER.CUSTOMER_PAGE) : null,
     open: ER.can("rentals.view") ? sb.from("rentals").select("*").eq("company_id", cid)
-      .or(`status.in.(reserved,active),actual_return_at.gte.${recent}`).order("pickup_at", { ascending: false }).limit(2000) : null,
+      .or(`status.in.(reserved,active),actual_return_at.gte.${ER.pgq(recent)}`).order("pickup_at", { ascending: false }).limit(2000) : null,
     insurances: sb.from("car_insurances").select("*").eq("company_id", cid).order("end_date"),
     categories: sb.from("maintenance_categories").select("*").eq("company_id", cid).order("sort").order("name_en"),
     schedules: sb.from("maintenance_schedules").select("*").eq("company_id", cid),
@@ -214,7 +217,7 @@ ER.loadNotifications = async (refresh) => {
     if (refresh) await sb.rpc("refresh_notifications", { p_company: cid });
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
     const [n, r, p] = await Promise.all([
-      sb.from("notifications").select("*").eq("company_id", cid).or(`resolved_at.is.null,created_at.gte.${since}`)
+      sb.from("notifications").select("*").eq("company_id", cid).or(`resolved_at.is.null,created_at.gte.${ER.pgq(since)}`)
         .order("created_at", { ascending: false }).limit(400),
       sb.from("notification_reads").select("notification_id").eq("user_id", S.user.id),
       sb.from("notification_prefs").select("*").eq("company_id", cid).eq("user_id", S.user.id).maybeSingle(),
