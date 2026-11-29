@@ -156,6 +156,7 @@ const D = {
   insp_pickup: ["Pick-up inspection", "فحص التسليم"], insp_return: ["Return inspection", "فحص الإرجاع"], dateTime: ["Date & time", "التاريخ والوقت"],
   damagesScratchesDents: ["Damages, scratches & dents", "الأضرار والخدوش والطعجات"], zone: ["Area", "المنطقة"], note: ["Note", "ملاحظة"], noDamages: ["No damage recorded", "لا أضرار مسجّلة"],
   accessoriesEquipment: ["Accessories & equipment", "الملحقات والمعدات"], photoAngles: ["Front, back, both sides, interior, dashboard", "أمام، خلف، الجانبين، الداخل، لوحة العدادات"], photosSaved: ["saved", "محفوظة"],
+  earlyHandover: ["Early hand-over: start the rental now instead of {time} (price unchanged)", "تسليم مبكر: يبدأ الإيجار الآن بدل {time} (السعر نفسه)"],
   saveAndHandOver: ["Save & hand over", "حفظ وتسليم"], handedOver: ["Vehicle handed over ✔", "تم تسليم السيارة ✔"], odometerLower: ["Odometer lower than recorded", "العداد أقل من المسجّل"],
   odometerLowerMsg: ["The vehicle's last recorded odometer is {km} km. Continue?", "آخر قراءة مسجّلة للعداد {km} كم. متابعة؟"],
   zone_front_bumper: ["Front bumper", "الصدام الأمامي"], zone_rear_bumper: ["Rear bumper", "الصدام الخلفي"], zone_hood: ["Hood", "الكبوت"], zone_roof: ["Roof", "السقف"], zone_trunk: ["Trunk", "الصندوق"],

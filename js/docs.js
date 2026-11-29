@@ -34,6 +34,7 @@ ER.inspectionForm = async (rentalId, kind, opts = {}) => {
         <div class="row gap-s"><input name="dmg_note" maxlength="80" placeholder="${tt("note")}" aria-label="${tt("note")}"><button type="button" class="btn sm sec" data-act="dmgAdd">＋</button></div></div></div>
     <div class="f"><span>${tt("accessoriesEquipment")}</span><div class="checks">${ACCESSORIES.map((a) => `<label class="check"><input type="checkbox" name="acc" value="${a}" ${i.accessories && i.accessories[a] ? "checked" : ""}> ${tt("acc_" + a)}</label>`).join("")}</div></div>
     ${ER.field(t("photos"), `<input type="file" name="photos" accept="image/*" multiple capture="environment">`, { hint: t("photoAngles") + (existing && existing.photos.length ? ` · ${existing.photos.length} ${t("photosSaved")}` : "") })}
+    ${opts.activate && new Date(r.pickup_at) > new Date() ? `<label class="check"><input type="checkbox" name="start_now" checked> ${tt("earlyHandover", { time: ER.fmtDateTimeText(r.pickup_at) })}</label>` : ""}
     ${ER.sigBlock("sigInsp", t("customerSignature"))}
     ${ER.field(t("notes"), `<textarea name="notes" maxlength="2000">${esc(i.notes || "")}</textarea>`)}
     <p class="form-err hidden" role="alert"></p>
@@ -66,7 +67,11 @@ ER.forms.inspForm = async (f) => {
   if (existing) ER.check(await sb.from("inspections").update(row).eq("id", existing.id)); else ER.check(await sb.from("inspections").insert(row));
   if (kind === "pickup") {
     const upd = { out_km: row.odometer_km, out_fuel: row.fuel_level, out_damages: damages.map(dmgText) };
-    if (f.dataset.activate === "1" && r.status === "reserved") upd.status = "active";
+    if (f.dataset.activate === "1" && r.status === "reserved") {
+      upd.status = "active";
+      // early hand-over: the rental period starts when the car actually leaves (price unchanged)
+      if (f.start_now && f.start_now.checked && row.performed_at < r.pickup_at) upd.pickup_at = row.performed_at;
+    }
     ER.check(await sb.from("rentals").update(upd).eq("id", r.id));
   }
   ER.closeSheet(); ER.toast(t(f.dataset.activate === "1" ? "handedOver" : "saved"), "ok"); ER.invalidate(); await ER.reload();

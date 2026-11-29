@@ -84,7 +84,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.dispatchEvent("#rentalForm [name=return_due_at]", "change");
   await page.fill("#rentalForm [name=discount]", "10");
   await page.fill("#rentalForm [name=pay_amount]", "20");
-  await page.fill("#rentalForm [name=dep_amount]", "100");
+  await page.fill("#rentalForm [name=dep_amount]", "200");
   await page.waitForTimeout(150);
   ok(/90/.test(await page.locator("#rentalSum").innerText()), "booking summary shows 3 days × 30 = 90");
   await submit("#rentalForm"); await page.waitForTimeout(300);
@@ -94,7 +94,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(d.customers.length === 1, "customer created from booking");
   const bh = new Date(d.rentals[0].pickup_at).getUTCHours();
   ok(bh === 7 || bh === 8, `pick-up 10:00 stored as Beirut time, not browser time (UTC hour ${bh})`);
-  ok(d.payments.length === 2 && d.rentals[0].paid_total === 20 && d.rentals[0].deposit_held === 100, "advance and deposit recorded separately");
+  ok(d.payments.length === 2 && d.rentals[0].paid_total === 20 && d.rentals[0].deposit_held === 200, "advance and deposit recorded separately");
   const rid = d.rentals[0].id;
   ok(page.url().includes("rentals/" + rid), "opened booking detail");
 
@@ -115,6 +115,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(d.rentals[0].status === "active", "rental active after hand-over");
   ok(d.inspections.some((i) => i.kind === "pickup" && i.damages.length === 1), "pick-up inspection saved with damage");
   ok(d.cars[0].status === "rented", "car status rented");
+  ok(Math.abs(new Date(d.rentals[0].pickup_at) - Date.now()) < 5 * 60e3, "early hand-over starts the rental now");
 
   // ---- payment in LBP
   await go("rentals/" + rid + "/payments");
@@ -130,7 +131,8 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.click("button[data-act=extendForm]"); await page.waitForSelector("#extendForm");
   await submit("#extendForm");
   d = await db();
-  ok(d.rentals[0].extensions.length === 1 && d.rentals[0].rental_amount === 120, "extension recorded and repriced (4 days = 120)");
+  const days = await page.evaluate((r) => window.ER.calc.duration(r.pickup_at, r.return_due_at, 60).days, d.rentals[0]);
+  ok(d.rentals[0].extensions.length === 1 && d.rentals[0].rental_amount === days * 30, `extension recorded and repriced (${days} days × 30 = ${d.rentals[0].rental_amount})`);
 
   // ---- return
   await go("rentals/" + rid);
@@ -139,12 +141,12 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.fill("#returnForm [name=in_fuel]", "6");
   await page.waitForTimeout(150);
   const sum = await page.locator("#returnSum").innerText();
-  ok(/500/.test(sum) && /800/.test(sum), "return summary shows km driven (500) and allowance (800)");
+  ok(/500/.test(sum) && sum.includes((days * 200).toLocaleString("en-US")), `return summary shows km driven (500) and allowance (${days * 200})`);
   await submit("#returnForm"); await page.waitForTimeout(300);
   d = await db();
   const r = d.rentals[0];
   ok(r.status === "returned", "rental returned");
-  ok(r.total === 110, `total = 120 − 10 discount (got ${r.total})`);
+  ok(r.total === days * 30 - 10, `total = ${days * 30} − 10 discount (got ${r.total})`);
   ok(d.payments.some((p) => p.kind === "deposit_applied") && d.payments.some((p) => p.kind === "deposit_out"), "deposit applied to balance and remainder returned");
   ok(Math.abs(r.paid_total - r.total) < 0.01 && Math.abs(r.deposit_held) < 0.01, `settled: paid ${r.paid_total}, deposit held ${r.deposit_held}`);
   ok(d.inspections.some((i) => i.kind === "return"), "return inspection saved");

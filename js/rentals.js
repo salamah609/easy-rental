@@ -535,7 +535,7 @@ ER.actions.returnForm = async (el) => {
     ${ER.field(t("photos"), `<input type="file" name="photos" accept="image/*" multiple capture="environment">`)}
     </fieldset>
     <fieldset><legend>${tt("charges")}</legend><div class="grid3">
-      ${ER.field(t("rentalAmount"), `<input type="number" name="rental_amount" min="0" step="0.01" value="${esc(r.rental_amount ?? "")}">`)}
+      ${ER.field(t("rentalAmount"), `<input type="number" name="rental_amount" min="0" step="0.01" required value="${esc(r.rental_amount ?? calc.round2(num(r.daily_rate) * calc.duration(r.pickup_at, r.return_due_at, grace()).days))}">`, { req: true })}
       ${ER.field(t("extraKm"), `<input type="number" name="extra_km_charge" min="0" step="0.01" value="0">`, { hint: t("autoCalculated") })}
       ${ER.field(t("lateFee"), `<input type="number" name="late_fee" min="0" step="0.01" value="0">`, { hint: t("autoCalculated") })}
       ${ER.field(t("fuelCharge"), `<input type="number" name="fuel_charge" min="0" step="0.01" value="0">`, { hint: st.fuel_charge_per_eighth ? t("autoCalculated") : "" })}
@@ -608,6 +608,7 @@ ER.forms.returnForm = async (f) => {
   const inKm = ER.optNum(f.in_km.value);
   if (r.out_km !== null && inKm === null) throw new Error(t("enterInKm"));
   if (inKm !== null && r.out_km !== null && inKm < r.out_km) throw new Error(t("inKmLow"));
+  if (f.rental_amount.value === "") throw new Error(t("required") + ": " + t("rentalAmount"));
   const applyDep = num(f.apply_dep.value), retDep = num(f.return_dep.value);
   if (applyDep + retDep > num(r.deposit_held) + 0.009) throw new Error(t("exceedsDeposit"));
   // 1. return inspection (photos + signature)
