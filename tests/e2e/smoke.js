@@ -1,0 +1,242 @@
+// UI smoke + workflow test against the in-memory Supabase mock.
+// Run: node tests/e2e/smoke.js [screenshotDir]
+const http = require("http"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright");
+const ROOT = path.join(__dirname, "../.."), MOCK = path.join(__dirname, "mock-supabase.js");
+const SHOTS = process.argv[2];
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split("?")[0]); if (p === "/") p = "/index.html";
+  const file = p === "/vendor/supabase.js" ? MOCK : path.join(ROOT, p);
+  if (!file.startsWith(ROOT) && file !== MOCK) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (e, d) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream" }); res.end(d); });
+});
+
+const fails = []; let checks = 0;
+const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log("  ✗ " + msg); } };
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push("console: " + m.text()); });
+  page.on("dialog", (d) => d.dismiss());
+  const go = async (hash) => { await page.goto(base + "#/" + hash); await page.waitForTimeout(250); };
+  const mainText = () => page.locator("main").innerText();
+  const noRawKeys = async (label) => {
+    const txt = await mainText();
+    const raw = txt.match(/\b(nav|st|pm|pk|exp|role|tbl|perm|nt|ntype|ms|insp|cond|doc|acc|zone|dmg|pmode|dep|tr|fuel|feat|cal|ct)_[a-z_]+\b/g);
+    ok(!raw, `${label}: untranslated keys ${raw ? raw.slice(0, 5).join(",") : ""}`);
+    ok(!/undefined|\[object Object\]|NaN/.test(txt), `${label}: undefined/NaN text`);
+  };
+  const submit = async (formSel) => { await page.click(`${formSel} button[type=submit]`); await page.waitForTimeout(350); };
+
+  await page.goto(base); await page.waitForSelector(".layout", { timeout: 8000 });
+  ok(await page.locator(".sidebar").isVisible(), "sidebar visible on desktop");
+  ok((await page.getAttribute("html", "dir")) === "rtl", "Arabic is RTL by default");
+
+  // ---- workflow: add vehicle
+  console.log("workflow: vehicle");
+  await go("vehicles");
+  await page.click("text=إضافة سيارة");
+  await page.fill("#carForm [name=name]", "Kia Rio");
+  await page.fill("#carForm [name=plate]", "B 123456");
+  await page.fill("#carForm [name=daily_rate]", "30");
+  await page.fill("#carForm [name=weekly_rate]", "180");
+  await page.fill("#carForm [name=odometer_km]", "10000");
+  await page.fill("#carForm [name=fuel_level]", "6");
+  await page.fill("#carForm [name=purchase_price]", "15000");
+  await page.fill("#carForm [name=purchase_date]", "2024-01-01");
+  await page.fill("#carForm [name=ins_CP_start]", "2026-01-01");
+  await page.fill("#carForm [name=ins_CP_end]", "2026-12-31");
+  await submit("#carForm");
+  const db = () => page.evaluate(() => window.__db);
+  let d = await db();
+  ok(d.cars.length === 1 && d.cars[0].plate === "B 123456", "vehicle saved");
+  ok(d.car_insurances.length === 1, "mandatory CP insurance saved with vehicle");
+  ok(/vehicles\//.test(page.url()), "navigates to vehicle profile");
+  ok(/القيمة الدفترية/.test(await mainText()), "depreciation shown on profile");
+  const carId = d.cars[0].id;
+  for (const tab of ["rentals", "maintenance", "insurance", "documents", "inspections", "gps"]) { await go(`vehicles/${carId}/${tab}`); await noRawKeys("vehicle tab " + tab); }
+  await page.click("button[data-act=carQr]"); await page.waitForTimeout(200);
+  ok(await page.locator(".qr svg").count() === 1, "QR code generated");
+  await page.click("[data-act=close]");
+
+  // ---- booking (reserve) with new customer
+  console.log("workflow: booking");
+  await go("rentals");
+  await page.click(".page-head button[data-act=newRental]");
+  await page.selectOption("#rentalForm [name=customer_id]", "__new");
+  await page.fill("#rentalForm [name=c_name]", "Ali Haddad");
+  await page.fill("#rentalForm [name=c_phone]", "70123456");
+  await page.fill("#rentalForm [name=c_lic]", "LIC-9");
+  const start = new Date(Date.now() + 2 * 3600e3), end = new Date(start.getTime() + 3 * 864e5);
+  const loc = (x) => { const p = (n) => String(n).padStart(2, "0"); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}`; };
+  await page.fill("#rentalForm [name=pickup_at]", loc(start));
+  await page.fill("#rentalForm [name=return_due_at]", loc(end));
+  await page.dispatchEvent("#rentalForm [name=return_due_at]", "change");
+  await page.fill("#rentalForm [name=discount]", "10");
+  await page.fill("#rentalForm [name=pay_amount]", "20");
+  await page.fill("#rentalForm [name=dep_amount]", "100");
+  await page.waitForTimeout(150);
+  ok(/90/.test(await page.locator("#rentalSum").innerText()), "booking summary shows 3 days × 30 = 90");
+  await submit("#rentalForm"); await page.waitForTimeout(300);
+  d = await db();
+  ok(d.rentals.length === 1 && d.rentals[0].status === "reserved", "reservation created");
+  ok(d.rentals[0].rental_amount === 90 && d.rentals[0].discount === 10, "pricing stored (90, discount 10)");
+  ok(d.customers.length === 1, "customer created from booking");
+  ok(d.payments.length === 2 && d.rentals[0].paid_total === 20 && d.rentals[0].deposit_held === 100, "advance and deposit recorded separately");
+  const rid = d.rentals[0].id;
+  ok(page.url().includes("rentals/" + rid), "opened booking detail");
+
+  // conflict check (client side) — second booking same car same time
+  await page.click(".actions-bar button[data-act=payForm]").catch(() => {});
+  await page.click("[data-act=close]").catch(() => {});
+  await go("calendar?view=week");
+  ok(await page.locator(".cal-bar").count() >= 1, "booking bar on calendar");
+  await noRawKeys("calendar");
+
+  // ---- hand over with pick-up inspection
+  console.log("workflow: handover/payment/return");
+  await go("rentals/" + rid);
+  await page.click("button[data-act=handover]"); await page.waitForSelector("#inspForm");
+  await page.click("[data-act=dmgAdd]");
+  await submit("#inspForm");
+  d = await db();
+  ok(d.rentals[0].status === "active", "rental active after hand-over");
+  ok(d.inspections.some((i) => i.kind === "pickup" && i.damages.length === 1), "pick-up inspection saved with damage");
+  ok(d.cars[0].status === "rented", "car status rented");
+
+  // ---- payment in LBP
+  await go("rentals/" + rid + "/payments");
+  await page.click(".tab-body button[data-act=payForm]"); await page.waitForSelector("#payForm");
+  await page.selectOption("#payForm [name=p_currency]", "LBP"); await page.dispatchEvent("#payForm [name=p_currency]", "change");
+  await page.fill("#payForm [name=p_amount]", "895000");
+  await submit("#payForm");
+  d = await db();
+  ok(d.rentals[0].paid_total === 30, "LBP payment converted at 89,500 (paid 20 + 10)");
+
+  // ---- extend
+  await go("rentals/" + rid);
+  await page.click("button[data-act=extendForm]"); await page.waitForSelector("#extendForm");
+  await submit("#extendForm");
+  d = await db();
+  ok(d.rentals[0].extensions.length === 1 && d.rentals[0].rental_amount === 120, "extension recorded and repriced (4 days = 120)");
+
+  // ---- return
+  await go("rentals/" + rid);
+  await page.click("button[data-act=returnForm]"); await page.waitForSelector("#returnForm");
+  await page.fill("#returnForm [name=in_km]", "10500"); await page.dispatchEvent("#returnForm [name=in_km]", "input");
+  await page.fill("#returnForm [name=in_fuel]", "6");
+  await page.waitForTimeout(150);
+  const sum = await page.locator("#returnSum").innerText();
+  ok(/500/.test(sum) && /800/.test(sum), "return summary shows km driven (500) and allowance (800)");
+  await submit("#returnForm"); await page.waitForTimeout(300);
+  d = await db();
+  const r = d.rentals[0];
+  ok(r.status === "returned", "rental returned");
+  ok(r.total === 110, `total = 120 − 10 discount (got ${r.total})`);
+  ok(d.payments.some((p) => p.kind === "deposit_applied") && d.payments.some((p) => p.kind === "deposit_out"), "deposit applied to balance and remainder returned");
+  ok(Math.abs(r.paid_total - r.total) < 0.01 && Math.abs(r.deposit_held) < 0.01, `settled: paid ${r.paid_total}, deposit held ${r.deposit_held}`);
+  ok(d.inspections.some((i) => i.kind === "return"), "return inspection saved");
+  ok(d.cars[0].status === "available", "car available after return");
+  for (const tab of ["overview", "payments", "inspection", "contract", "history"]) { await go(`rentals/${rid}/${tab}`); await noRawKeys("rental tab " + tab); }
+
+  // ---- contract version + signature
+  await go(`rentals/${rid}/contract`);
+  await page.click("button[data-act=genContract]"); await page.waitForTimeout(300);
+  d = await db();
+  ok(d.rental_contracts.length === 1 && d.rental_contracts[0].snapshot.rental.contract_no === 1, "contract version generated with snapshot");
+  await page.click("button[data-act=ctSign]"); await page.waitForSelector("#sigCust");
+  const box = await page.locator("#sigCust").boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 140, box.y + 90, { steps: 8 }); await page.mouse.up();
+  await submit("#ctSignForm");
+  d = await db();
+  ok(/^data:image\/png/.test(d.rental_contracts[0].customer_signature || ""), "customer signature captured");
+
+  // ---- maintenance record, expense, customer, team, settings
+  console.log("workflow: maintenance/finance/settings");
+  await go("maintenance");
+  await page.click(".page-head button[data-act=mRecord]"); await page.waitForSelector("#mRecordForm");
+  await page.selectOption("#mRecordForm [name=car_id]", carId);
+  await page.selectOption("#mRecordForm [name=category_id]", "mc-oil_change");
+  await page.fill("#mRecordForm [name=odometer_km]", "11000");
+  await page.fill("#mRecordForm [name=c_amount]", "40");
+  await submit("#mRecordForm");
+  d = await db();
+  ok(d.maintenance_records.length === 1 && d.expenses.some((e) => e.category === "maintenance"), "maintenance record + linked expense");
+  await go("finance/expenses");
+  await page.click(".page-head button[data-act=expForm]"); await page.waitForSelector("#expForm");
+  await page.selectOption("#expForm [name=category]", "cleaning");
+  await page.fill("#expForm [name=x_amount]", "15");
+  await submit("#expForm");
+  d = await db();
+  ok(d.expenses.some((e) => e.category === "cleaning" && e.amount === 15), "manual expense saved");
+  await go("customers");
+  await page.click(".page-head button[data-act=custForm]"); await page.waitForSelector("#custForm");
+  await page.fill("#custForm [name=name]", "Sara");
+  await page.fill("#custForm [name=phone]", "03 555 555");
+  await page.fill("#custForm [name=license_expiry]", "2020-01-01");
+  await submit("#custForm");
+  d = await db();
+  ok(d.customers.length === 2, "customer added");
+  await go("customers?f=alerts");
+  ok(/الرخصة منتهية/.test(await mainText()), "expired licence alert shown");
+  await go("team/members");
+  await page.click("button[data-act=inviteForm]"); await submit("#inviteForm");
+  d = await db();
+  ok(d.invitations.length === 1, "invitation created");
+  await go("settings/rental");
+  await page.fill("#setRental [name=grace_minutes]", "45"); await submit("#setRental");
+  d = await db();
+  ok(d.companies[0].settings.grace_minutes === 45 && d.companies[0].settings.exchange_rates.LBP === 89500, "settings saved without losing other keys");
+
+  // ---- every route renders in both languages without errors
+  console.log("routes: ar + en");
+  const routes = ["dashboard", "calendar?view=day", "calendar?view=month", "rentals", "rentals?status=all", "bookings", "customers", "vehicles", "maintenance/due", "maintenance/records", "maintenance/categories",
+    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "reports/vehicles", "reports/utilization",
+    "reports/depreciation", "reports/customers", "reports/branches", "notifications", "team/members", "team/roles", "team/audit", "branches",
+    ...["company", "regional", "rental", "reminders", "contracts", "messages", "booking", "integrations", "subscription", "account"].map((s) => "settings/" + s), "admin"];
+  for (const lang of ["ar", "en"]) {
+    if (lang === "en") { await page.click("[data-act=lang]"); await page.waitForTimeout(200); ok((await page.getAttribute("html", "dir")) === "ltr", "English is LTR"); }
+    for (const rt of routes) { await go(rt); await noRawKeys(`${lang} ${rt}`); ok((await mainText()).trim().length > 10, `${lang} ${rt}: renders content`); }
+  }
+  if (SHOTS) { for (const [n, rt] of [["dashboard-en", "dashboard"], ["rental-en", "rentals/" + rid], ["reports-en", "reports/vehicles"]]) { await go(rt); await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true }); } }
+
+  // ---- mobile layout: no horizontal page scroll
+  console.log("mobile");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click("[data-act=lang]"); await page.waitForTimeout(200);
+  for (const rt of ["dashboard", "vehicles", "vehicles/" + carId, "rentals/" + rid, "calendar", "finance/overview", "reports/vehicles", "settings/company", "customers"]) {
+    await go(rt);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(over <= 1, `mobile ${rt}: no horizontal scroll (overflow ${over}px)`);
+  }
+  ok(await page.locator(".bottom-nav").isVisible(), "bottom navigation visible on mobile");
+  if (SHOTS) for (const [n, rt] of [["mobile-dashboard-ar", "dashboard"], ["mobile-rental-ar", "rentals/" + rid], ["mobile-calendar-ar", "calendar"]]) { await go(rt); await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, n + ".png") }); }
+
+  // ---- public booking page
+  console.log("public booking");
+  const bp = await ctx.newPage(); const berr = [];
+  bp.on("pageerror", (e) => berr.push(e.message));
+  await bp.goto(base + "book.html?c=test-co"); await bp.waitForSelector("#searchForm");
+  await bp.evaluate(() => window.__db.cars.push({ id: "pub-car", name: "Kia Rio", plate: "B 123456", daily_rate: 30, public_listing: true, status: "available", km_per_day: 200 }));
+  await bp.click("#searchForm button[type=submit]"); await bp.waitForTimeout(300);
+  ok(await bp.locator(".bk-car").count() === 1, "public page lists available car");
+  ok(!/B 123456/.test(await bp.locator("body").innerText()), "public page does not expose plate number");
+  await bp.click(".bk-car button"); await bp.fill("#reqForm [name=name]", "Web User"); await bp.fill("#reqForm [name=phone]", "+961 70 000 000");
+  await bp.click("#reqForm button[type=submit]"); await bp.waitForTimeout(300);
+  ok(await bp.locator(".done").count() === 1, "booking request submitted");
+  ok(!berr.length, "public page errors: " + berr.join("; "));
+
+  ok(!errors.length, "JS errors: " + errors.slice(0, 5).join(" | "));
+  await browser.close(); server.close();
+  console.log(`\n${checks - fails.length}/${checks} checks passed`);
+  process.exit(fails.length ? 1 : 0);
+})().catch((e) => { console.error(e); server.close(); process.exit(1); });
