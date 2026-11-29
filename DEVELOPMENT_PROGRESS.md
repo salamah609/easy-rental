@@ -1,6 +1,6 @@
 # Development progress — Easy Rental SaaS
 
-_Last updated: 2026-11-29 (round 2)_
+_Last updated: 2026-11-29 (round 3: audit)_
 
 ## Phase 1 — Audit (done)
 
@@ -99,12 +99,51 @@ All items below persist to the database and are covered by tests (see "Tests per
 - **Real-backend test script** (`npm run test:live`) ready for when network access to Supabase is allowed.
 - **CI**: GitHub Actions workflow runs unit, browser-workflow and accessibility tests on every push (no secrets, no access to Supabase).
 
+## Implementation audit (round 3)
+Method: full diff review (49 files vs `main`), every test suite, read-only production checks, and probes on the
+production schema inside transactions that were **rolled back** (verified afterwards: no data or schema left behind).
+
+### Bugs found and fixed in code (committed)
+| Finding | Impact | Fix |
+|---|---|---|
+| Timestamps and search text placed unquoted inside PostgREST `or()` filters (`.` and `:` are reserved) | Lists, calendar, notifications and searches could fail against the real API (the mock accepted them) | All `or()` values quoted/escaped (`ER.pgq`); mock now parses quotes like PostgREST |
+| Applying more deposit than the balance was allowed in the UI | Overpayment hidden inside the deposit | Refused with a clear message (browser test added) |
+| Validation messages logged as console errors | Noise; looked like crashes | Logged as warnings; real exceptions still errors |
+| `whatsapp-send` Edge Function accepted any member (e.g. maintenance staff) | Insider could send arbitrary messages from the company's WhatsApp account | Permission check (bookings or customers) — **code fixed, needs redeploy** |
+
+### Issues confirmed on the real database (fix written, pending approval: `supabase/pending/20261201000000_audit_fixes.sql`)
+| Finding | Severity | Verified fix (rolled-back test) |
+|---|---|---|
+| Members without customer access (e.g. maintenance) could read customer ID/passport document records and download those files; any member could download scanned signed contracts | Medium (PII, within one company — other companies never had access) | Documents and files follow the permission of their owner record: maintenance sees car docs (1/1) but no customer docs (0) or signed contracts (0); owner still sees all |
+| Database accepted deposit returns above the deposit held and refunds above the amount paid (UI checked, API did not) — probe drove a deposit to −900 | Medium (ledger integrity) | Trigger refuses both (row-locked against races); valid movements and LBP conversions unaffected |
+| Branch-restricted staff could move a booking to another branch | Low | `WITH CHECK` keeps rows in the user's branch; own-branch edits still work |
+
+### Other findings (not fixed — need a decision)
+- Free Trial plan lists "multiple branches" but allows 1 branch (adding a second shows the plan-limit message). Decide: trial `max_branches = 2`, or remove the feature from the trial.
+- Any account can create up to 5 trial companies, and sign-ups are unlimited: trial abuse is possible. Consider e-mail confirmation (Supabase setting) and one trial per account.
+- Password length is enforced as 8 in the app; the server-side minimum is the Supabase Auth setting (not visible from here).
+- Payments on a cancelled booking that were not refunded stay as "collected" with no revenue; they are visible on the booking but not listed as customer credit anywhere.
+- Early return: the booked rental amount is charged by default (editable in the return form) — a business policy, now documented.
+- Vehicle "average daily revenue" divides revenue of rentals *completed* in the period by days rented *during* the period; rentals spanning the period edge skew it slightly.
+
+### Verified on the real schema (rolled back)
+Full security/logic suite (≈60 assertions) still passes after all migrations; GPS webhook (valid/invalid token, unknown device, unauthorized-movement and geofence alerts); pending e-mail/WhatsApp outbox (queueing, de-duplication, disabled types, permission filtering of staff e-mails, outbox visibility); read-only catalog checks: RLS enabled with policies on every public table, no `anon` table privileges, all security-definer functions pin `search_path`, `anon` can execute only the booking/GPS endpoints. Production data: 1 company, 0 cars/rentals/payments.
+
+### Incomplete items — what exactly is missing
+- **Monthly rentals paid in installments across months**: monthly *pricing* works (months + remaining days), and partial payments can be recorded at any time. Missing: an installment schedule (due dates and amounts per month), allocation of payments to installments, overdue-installment alerts and reminders, per-installment receipts/invoices, and revenue recognised month by month (today the whole rental is recognised in the month it is returned). Needs: `rental_installments` table + generation when a monthly booking is created/extended, ledger allocation, notification type, UI on the booking page, and pro-rata changes in `finance_summary` / `vehicle_stats` (server changes).
+- **Subscription payment gateway**: plans, limits, trial/end dates and a super-admin console exist; payment is manual. Missing: a payment provider account (Stripe is not available to Lebanese entities directly — options: a foreign entity with Stripe, Paddle/Lemon Squeezy as merchant of record, or a local acquirer such as Areeba/Network International), a checkout/upgrade page, a webhook Edge Function that sets `plan` and `subscription_ends_at` via `admin_set_plan` logic with the service role, invoices, failed-payment handling and cancellation. Needs provider credentials and your choice of provider.
+- **GPS providers and in-app map**: the generic webhook works (verified), with last location, history, geofences and alerts; locations open in OpenStreetMap. Missing: adapters for real devices/platforms whose payloads differ (e.g. Traccar event forwarding, Teltonika via a platform, Google/Apple shared locations are not usable), unit conversion (knots vs km/h) per provider, an embedded map (e.g. Leaflet + OSM tiles, tile usage policy) and live refresh. Needs: which provider you use and its forwarding format/credentials.
+- **Selectable/searchable PDF contracts**: the "PDF" buttons render pages as images (html2pdf/html2canvas) so text cannot be selected or searched. Workaround available today: the **Print** button → "Save as PDF" in the browser produces a text PDF with correct Arabic. Missing for a true one-click text PDF: either server-side rendering (headless Chromium in an Edge Function/Cloud Run producing PDF from the same HTML — best Arabic shaping) or client-side jsPDF/pdfmake with an embedded Arabic font (Amiri/Noto Naskh) and a bidi/shaping step (pdfmake has no Arabic shaping; jsPDF's is limited). Recommended: server-side Chromium.
+- **WhatsApp notifications to staff** and **staff phone numbers**: memberships have no phone number, so staff alerts go in-app and (once installed) by e-mail only. Missing: a phone field per member (column + "my account" form + team view), number verification/opt-in (Meta requires opt-in), a staff alert template approved by Meta, and a staff branch in the dispatcher (`queue_deliveries` + `notify-dispatch`). Needs a DB migration and a Meta template.
+
 ## Pending your approval (written, tested locally, NOT applied/deployed)
 Nothing below has touched the production Supabase project.
 
 | Item | Files | What you need to do |
 |---|---|---|
 | E-mail alerts to staff + automatic WhatsApp reminders to customers (return reminder, overdue notice, payment reminder) | `supabase/pending/20261130000000_notification_delivery.sql`, `supabase/pending/functions/notify-dispatch/` | 1. Create a Vault secret: `select vault.create_secret('<random 40+ chars>', 'notify_dispatch_secret');` 2. Set the same value as Edge Function secret `DISPATCH_SECRET`. 3. Deploy `notify-dispatch` **with JWT verification off** (it authenticates with the secret header; it is called by pg_cron). 4. Apply the SQL file (enables `pg_net`, adds the outbox table, queue function and a 15-minute cron job). 5. Each company then enters its Resend API key + sender in Settings → Integrations, and (for WhatsApp reminders) creates Meta-approved templates and enters their names. |
+| Audit fixes (document access by role, ledger limits, branch check) | `supabase/pending/20261201000000_audit_fixes.sql` | Apply the file (policy and trigger changes only; tested in a rolled-back transaction). |
+| WhatsApp function permission fix | `supabase/functions/whatsapp-send/index.ts` | Redeploy `whatsapp-send` (JWT verification stays on). |
 | Network access for end-to-end tests | — | Allow host `ovvfncpbasnerrpqngkh.supabase.co` in the cloud environment's network settings (declined earlier while you were away; not requested again). |
 | Leaked-password protection | — | Supabase Dashboard → Authentication → Passwords → enable. |
 | Super Admin account | — | `insert into platform_admins (user_id) values ('<your auth user id>');` |
@@ -139,11 +178,11 @@ Edge Function: `supabase/functions/whatsapp-send` (deployed, JWT required).
 | Suite | How to run | Result |
 |---|---|---|
 | Business logic (pricing tiers, grace, late fees, mileage, totals, ledger, currency, depreciation, conflicts, reminders, maintenance status, templates, WhatsApp numbers, time zones incl. DST) | `npm test` | 18/18 pass |
-| i18n completeness (every key in both languages, matching placeholders) | `npm test` | 3/3 pass |
+| i18n completeness (every key in both languages, matching placeholders) + service-worker cache list | `npm test` | 4/4 pass |
 | E-mail/WhatsApp dispatcher (pending feature) with mocked Resend and Meta APIs: rendering, escaping, template parameters, retries, permanent failures, texts identical to the app | `npm test` | 6/6 pass |
 | Database security & logic (~65 assertions: tenant isolation, plan self-upgrade blocked, overlapping/contained/back-to-back bookings, extension conflicts, maintenance blocks hand-over, legacy client path, LBP conversion, deposits ≠ revenue, payment immutability/no delete/void, receipts, return flow, maintenance schedules → expenses, notifications incl. auto-resolve, audit, receptionist and maintenance-employee permissions, public booking as anon) | `tests/db/security_and_logic.sql` (runs in a transaction and rolls back) | Pass |
 | Analytics figures vs hand-computed values | `tests/db/analytics.sql` | Pass |
-| UI workflows (319 checks, browser in a foreign time zone): add vehicle with insurance → booking with new customer, discount, advance and deposit → early hand-over inspection → LBP payment → extension → return with mileage and deposit settlement → contract version + signature → maintenance → expense → customer alert → large-tenant customer search → invite → settings → pending-feature gating → XSS payloads; every route in Arabic and English; mobile overflow; public booking page | `node tests/e2e/smoke.js` | 319/319 pass (5 consecutive runs) |
+| UI workflows (320 checks, browser in a foreign time zone): add vehicle with insurance → booking with new customer, discount, advance and deposit → early hand-over inspection → LBP payment → extension → return with mileage and deposit settlement → contract version + signature → maintenance → expense → customer alert → large-tenant customer search → invite → settings → pending-feature gating → XSS payloads; every route in Arabic and English; mobile overflow; public booking page | `node tests/e2e/smoke.js` | 320/320 pass |
 | Accessibility (axe-core): 17 screens × Arabic/English × light/dark + booking dialog | `node tests/e2e/a11y.js` | 0 serious/critical |
 | Supabase security advisor | MCP | Only intentional security-definer RPC warnings (each checks permissions internally) + one dashboard setting (below) |
 
