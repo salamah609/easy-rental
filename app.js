@@ -88,18 +88,26 @@ function rentalState(r) {
   return "active";
 }
 function expectedTotal(r) { return rentDays(r.start_date, r.due_date) * num(r.daily_rate); }
+const DEFAULT_KM_PER_DAY = 200, DEFAULT_EXTRA_KM_RATE = 0.2, OIL_WARN_KM = 500;
 function calcReturn(r, f) {
   const days = rentDays(r.start_date, f.returned_at || today());
   const base = days * num(r.daily_rate);
-  let extraKm = 0, extraKmCharge = 0;
-  if (f.in_km !== null && r.out_km !== null && r.km_per_day) {
-    const allowed = num(r.km_per_day) * days;
-    extraKm = Math.max(0, num(f.in_km) - num(r.out_km) - allowed);
+  let driven = null, allowed = null, extraKm = 0, extraKmCharge = 0;
+  if (f.in_km !== null && r.out_km !== null) driven = Math.max(0, num(f.in_km) - num(r.out_km));
+  if (r.km_per_day) allowed = num(r.km_per_day) * days;
+  if (driven !== null && allowed !== null) {
+    extraKm = Math.max(0, driven - allowed);
     extraKmCharge = Math.round(extraKm * num(r.extra_km_rate) * 100) / 100;
   }
   const total = base + extraKmCharge + num(f.extra_charges);
   const balance = total - num(r.advance_paid) - num(f.deposit_deduction);
-  return { days, base, extraKm, extraKmCharge, total, balance };
+  return { days, base, driven, allowed, extraKm, extraKmCharge, total, balance };
+}
+// oil change status for a car at a given odometer reading: null | {left} (left <= 0 means overdue)
+function oilStatus(car, km) {
+  if (!car || !car.next_service_km || km === null || km === undefined) return null;
+  const left = num(car.next_service_km) - num(km);
+  return left <= OIL_WARN_KM ? { left } : null;
 }
 const insLabel = (k) => t("ins" + k);
 const INS_KINDS = ["CP", "MO", "FC"]; // CP = mandatory, MO & FC = optional
@@ -315,7 +323,7 @@ function viewDashboard() {
   const month = today().slice(0, 7);
   const revenue = S.rentals.filter((r) => r.returned_at && String(r.returned_at).slice(0, 7) === month).reduce((s, r) => s + num(r.total), 0);
   const insExp = insAlerts();
-  const service = S.cars.filter((c) => c.next_service_km && c.odometer_km !== null && num(c.next_service_km) - num(c.odometer_km) <= 1000);
+  const service = S.cars.filter((c) => oilStatus(c, c.odometer_km));
 
   return `
   <h2>${esc(t("dashboard"))}</h2>
@@ -343,7 +351,7 @@ function carItem(c) {
     <div class="main"><div class="t">${esc(c.name)}</div>
       <div class="s"><span dir="ltr">${esc(c.plate)}</span>${c.year ? " · " + esc(c.year) : ""}${c.color ? " · " + esc(c.color) : ""}</div>
       <div class="s">${c.odometer_km !== null ? `<span dir="ltr">${esc(num(c.odometer_km).toLocaleString("en-US"))} km</span> · ` : ""}${fuelBar(c.fuel_level)}</div></div>
-    <div class="side">${statusBadge(st)}${hasValidCP(c.id) ? "" : `<div><span class="badge b-bad">${esc(t("noCP"))}</span></div>`}<div class="amt">${money(c.daily_rate)}</div><div class="s">/ ${esc(t("day"))}</div></div>
+    <div class="side">${statusBadge(st)}${hasValidCP(c.id) ? "" : `<div><span class="badge b-bad">${esc(t("noCP"))}</span></div>`}${oilStatus(c, c.odometer_km) ? `<div><span class="badge b-warn">🛢️ ${esc(t("oilShort"))}</span></div>` : ""}<div class="amt">${money(c.daily_rate)}</div><div class="s">/ ${esc(t("day"))}</div></div>
   </div>`;
 }
 
@@ -404,8 +412,8 @@ function carForm(id) {
       <label class="f">${esc(t("odometer"))}<input name="odometer_km" type="number" min="0" value="${esc(c.odometer_km ?? "")}"></label>
       <label class="f">${esc(t("fuel"))} (0–8)<input name="fuel_level" type="number" min="0" max="8" value="${esc(c.fuel_level ?? "")}"></label>
       <label class="f">${esc(t("nextService"))}<input name="next_service_km" type="number" min="0" value="${esc(c.next_service_km ?? "")}"></label>
-      <label class="f">${esc(t("kmPerDay"))}<input name="km_per_day" type="number" min="0" value="${esc(c.km_per_day ?? "")}"></label>
-      <label class="f">${esc(t("extraKmRate"))}<input name="extra_km_rate" type="number" min="0" step="0.01" value="${esc(c.extra_km_rate ?? "")}"></label>
+      <label class="f">${esc(t("kmPerDay"))}<input name="km_per_day" type="number" min="0" value="${esc(id ? (c.km_per_day ?? "") : DEFAULT_KM_PER_DAY)}"></label>
+      <label class="f">${esc(t("extraKmRate"))}<input name="extra_km_rate" type="number" min="0" step="0.01" value="${esc(id ? (c.extra_km_rate ?? "") : DEFAULT_EXTRA_KM_RATE)}"></label>
     </div>
     <label class="f">${esc(t("damages"))}<input name="damages" value="${esc(damagesToText(c.damages))}"></label>
     <label class="f">${esc(t("notes"))}<textarea name="notes" maxlength="2000">${esc(c.notes || "")}</textarea></label>
@@ -576,8 +584,8 @@ function rentalForm(carId) {
       <label class="f">${esc(t("advancePaid"))}<input name="advance_paid" type="number" min="0" step="0.01" value="0"></label>
       <label class="f">${esc(t("outKm"))}<input name="out_km" type="number" min="0" value="${esc(first.odometer_km ?? "")}"></label>
       <label class="f">${esc(t("outFuel"))} (0–8)<input name="out_fuel" type="number" min="0" max="8" value="${esc(first.fuel_level ?? "")}"></label>
-      <label class="f">${esc(t("kmPerDay"))}<input name="km_per_day" type="number" min="0" value="${esc(first.km_per_day ?? "")}"></label>
-      <label class="f">${esc(t("extraKmRate"))}<input name="extra_km_rate" type="number" min="0" step="0.01" value="${esc(first.extra_km_rate ?? "")}"></label>
+      <label class="f">${esc(t("kmPerDay"))}<input name="km_per_day" type="number" min="0" value="${esc(first.km_per_day ?? DEFAULT_KM_PER_DAY)}"></label>
+      <label class="f">${esc(t("extraKmRate"))}<input name="extra_km_rate" type="number" min="0" step="0.01" value="${esc(first.extra_km_rate ?? DEFAULT_EXTRA_KM_RATE)}"></label>
     </div>
     <label class="f">${esc(t("outDamages"))}<input name="out_damages" value="${esc(damagesToText(first.damages))}"></label>
     <label class="f">${esc(t("notes"))}<textarea name="notes" maxlength="2000"></textarea></label>
@@ -606,7 +614,7 @@ function fillFromCar() {
   const f = $("#rentalForm"); const c = carById(f.car_id.value); if (!c) return;
   f.daily_rate.value = c.daily_rate ?? ""; f.deposit.value = c.deposit ?? "";
   f.out_km.value = c.odometer_km ?? ""; f.out_fuel.value = c.fuel_level ?? "";
-  f.km_per_day.value = c.km_per_day ?? ""; f.extra_km_rate.value = c.extra_km_rate ?? "";
+  f.km_per_day.value = c.km_per_day ?? DEFAULT_KM_PER_DAY; f.extra_km_rate.value = c.extra_km_rate ?? DEFAULT_EXTRA_KM_RATE;
   f.out_damages.value = damagesToText(c.damages);
   updateRentalSummary();
 }
@@ -740,13 +748,14 @@ function returnForm(id) {
   <form class="form" id="returnForm" data-id="${esc(id)}">
     <div class="grid2">
       <label class="f">${esc(t("returnedAt"))} *<input name="returned_at" type="date" required value="${today()}" min="${esc(r.start_date)}"></label>
-      <label class="f">${esc(t("inKm"))}<input name="in_km" type="number" min="${esc(r.out_km ?? 0)}" value=""></label>
+      <label class="f">${esc(t("inKm"))}${r.out_km !== null ? " *" : ""}<input name="in_km" type="number" min="${esc(r.out_km ?? 0)}" ${r.out_km !== null ? "required" : ""} value="" inputmode="numeric"></label>
       <label class="f">${esc(t("inFuel"))} (0–8)<input name="in_fuel" type="number" min="0" max="8" value=""></label>
       <label class="f">${esc(t("extraCharges"))}<input name="extra_charges" type="number" min="0" step="0.01" value="0"></label>
       <label class="f">${esc(t("depositDeduction"))}<input name="deposit_deduction" type="number" min="0" step="0.01" value="0"></label>
     </div>
     <label class="f">${esc(t("inDamages"))}<input name="in_damages" value="${esc(damagesToText(r.out_damages))}"></label>
     <div class="summary" id="returnSum"></div>
+    <p class="err hidden" id="returnErr"></p>
     <button class="btn block" type="submit">${esc(t("save"))}</button>
   </form>`);
   updateReturnSummary();
@@ -760,7 +769,20 @@ function readReturn(f) {
 function updateReturnSummary() {
   const f = $("#returnForm"); if (!f) return;
   const r = S.rentals.find((x) => x.id === f.dataset.id); const v = readReturn(f); const c = calcReturn(r, v);
-  $("#returnSum").innerHTML = `
+  const car = carById(r.car_id); const kmf = (n) => num(n).toLocaleString("en-US");
+  let kmBlock = "";
+  if (c.driven !== null) {
+    const oil = oilStatus(car, v.in_km);
+    kmBlock = `
+    <div class="ln"><span>${esc(t("kmDriven"))} <span dir="ltr">(${kmf(r.out_km)} → ${kmf(v.in_km)})</span></span><b dir="ltr">${kmf(c.driven)} km</b></div>
+    ${c.allowed !== null ? `<div class="ln"><span>${esc(t("kmAllowed"))} <span dir="ltr">(${c.days} × ${kmf(r.km_per_day)} km)</span></span><span dir="ltr">${kmf(c.allowed)} km</span></div>
+    <div class="ln" style="color:${c.extraKm ? "var(--bad)" : "var(--ok)"}"><b>${c.extraKm ? `${esc(t("extraKm"))}: <span dir="ltr">${kmf(c.extraKm)} km × ${money(r.extra_km_rate)}</span>` : "✔ " + esc(t("noExtraKm"))}</b><b>${c.extraKm ? money(c.extraKmCharge) : ""}</b></div>` : ""}
+    ${oil ? `<div class="ln" style="color:${oil.left <= 0 ? "var(--bad)" : "var(--warn)"}"><b>🛢️ ${oil.left <= 0 ? esc(t("oilDue")) + ` (${esc(t("oilOver"))} ${kmf(-oil.left)} km)` : esc(t("oilSoon")) + ` (${esc(t("oilLeft"))} ${kmf(oil.left)} km)`}</b></div>` : ""}
+    <div style="border-top:1px solid var(--line);margin:6px 0"></div>`;
+  } else if (r.out_km !== null) {
+    kmBlock = `<div class="ln info"><span>${esc(t("enterInKm"))}</span></div><div style="border-top:1px solid var(--line);margin:6px 0"></div>`;
+  }
+  $("#returnSum").innerHTML = kmBlock + `
     <div class="ln"><span>${c.days} ${esc(t("days"))} × ${money(r.daily_rate)}</span><span>${money(c.base)}</span></div>
     ${c.extraKm ? `<div class="ln"><span>${esc(t("extraKm"))}: ${c.extraKm} km</span><span>${money(c.extraKmCharge)}</span></div>` : ""}
     ${v.extra_charges ? `<div class="ln"><span>${esc(t("extraCharges"))}</span><span>${money(v.extra_charges)}</span></div>` : ""}
@@ -771,6 +793,8 @@ function updateReturnSummary() {
 }
 async function saveReturn(form) {
   const r = S.rentals.find((x) => x.id === form.dataset.id); const v = readReturn(form); const c = calcReturn(r, v);
+  const err = $("#returnErr"); err.classList.add("hidden");
+  if (v.in_km !== null && r.out_km !== null && v.in_km < r.out_km) { err.textContent = t("inKmLow"); err.classList.remove("hidden"); return false; }
   const { error } = await sb.from("rentals").update({
     ...v, in_damages: textToDamages(form.in_damages.value), extra_km_charge: c.extraKmCharge, total: c.total,
   }).eq("id", r.id);
@@ -1099,7 +1123,7 @@ document.addEventListener("submit", async (e) => {
         closeSheet(); toast(t("saved")); await reload(); rentalDetail(id); return;
       }
       case "returnForm": {
-        const id = await saveReturn(f); closeSheet(); toast(t("saved")); await reload(); rentalDetail(id); return;
+        const id = await saveReturn(f); if (!id) return; closeSheet(); toast(t("saved")); await reload(); rentalDetail(id); return;
       }
       default: return;
     }
