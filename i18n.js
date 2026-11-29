@@ -27,6 +27,7 @@ const D = {
   search: ["Search…", "بحث…"], filter: ["Filter", "تصفية"], apply: ["Apply", "تطبيق"], add: ["Add", "إضافة"], edit: ["Edit", "تعديل"], save: ["Save", "حفظ"], cancel: ["Cancel", "إلغاء"],
   delete: ["Delete", "حذف"], close: ["Close", "إغلاق"], confirm: ["Confirm", "تأكيد"], remove: ["Remove", "إزالة"], copy: ["Copy", "نسخ"], copied: ["Copied ✔", "تم النسخ ✔"],
   print: ["Print", "طباعة"], upload: ["Upload", "رفع"], open: ["Open", "فتح"], clear: ["Clear", "مسح"], refresh: ["Refresh", "تحديث"], previous: ["Previous", "السابق"], next: ["Next", "التالي"],
+  actions: ["Actions", "إجراءات"],
   areYouSure: ["Are you sure?", "هل أنت متأكد؟"], reason: ["Reason", "السبب"], saved: ["Saved ✔", "تم الحفظ ✔"], deleted: ["Deleted", "تم الحذف"], error: ["Something went wrong", "حدث خطأ"],
   offline: ["You're offline", "لا يوجد اتصال بالإنترنت"], required: ["Fill in the required fields", "املأ الحقول المطلوبة"], notFound: ["Not found or no access.", "غير موجود أو لا صلاحية."],
   noPermission: ["You don't have permission for this.", "ليس لديك صلاحية لهذا."], viewAll: ["View all", "عرض الكل"], viewAsTable: ["View as table", "عرض كجدول"],

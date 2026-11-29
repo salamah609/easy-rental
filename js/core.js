@@ -283,7 +283,7 @@ ER.table = (id, { cols, rows, search, pageSize = 25, rowAct, rowId = (r) => r.id
   if (st.page >= pages) st.page = pages - 1;
   const view = list.slice(st.page * pageSize, (st.page + 1) * pageSize);
   ER.tableData = ER.tableData || {}; ER.tableData[id] = { cols, list };
-  const head = cols.map((c) => `<th class="${c.cls || ""}" scope="col">${c.sort !== false && c.label ? `<button class="th-sort" data-act="tblSort" data-tbl="${id}" data-k="${c.key}">${esc(c.label)}${st.sort === c.key ? (st.dir > 0 ? " ▲" : " ▼") : ""}</button>` : esc(c.label || "")}</th>`).join("");
+  const head = cols.map((c) => `<th class="${c.cls || ""}" scope="col" ${st.sort === c.key ? `aria-sort="${st.dir > 0 ? "ascending" : "descending"}"` : ""}>${c.sort !== false && c.label ? `<button class="th-sort" data-act="tblSort" data-tbl="${id}" data-k="${c.key}">${esc(c.label)}${st.sort === c.key ? (st.dir > 0 ? " ▲" : " ▼") : ""}</button>` : c.label ? esc(c.label) : `<span class="sr-only">${ER.tt(c.key === "photo" ? "photo" : "actions")}</span>`}</th>`).join("");
   const body = view.map((r) => `<tr ${rowAct ? `class="clickable" data-act="${rowAct}" data-id="${esc(rowId(r))}" tabindex="0"` : ""}>${cols.map((c) => `<td class="${c.cls || ""}" data-l="${esc(c.label || "")}">${c.render ? c.render(r) : esc(r[c.key] ?? "—")}</td>`).join("")}</tr>`).join("");
   return `<div class="tbl-wrap">
     ${search || toolbar || exportName ? `<div class="toolbar">${search ? `<input type="search" class="tbl-q" data-tblq="${id}" placeholder="${ER.tt("search")}" value="${esc(st.q)}" aria-label="${ER.tt("search")}">` : ""}${toolbar}${exportName ? `<button class="btn sm sec" data-act="tblCsv" data-tbl="${id}" data-name="${esc(exportName)}">⬇ CSV</button>` : ""}</div>` : ""}

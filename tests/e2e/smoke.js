@@ -36,7 +36,14 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
     ok(!raw, `${label}: untranslated keys ${raw ? raw.slice(0, 5).join(",") : ""}`);
     ok(!/undefined|\[object Object\]|NaN/.test(txt), `${label}: undefined/NaN text`);
   };
-  const submit = async (formSel) => { await page.click(`${formSel} button[type=submit]`); await page.waitForTimeout(350); };
+  // submit and wait for the outcome (dialog closed, error shown, or page form re-rendered) instead of a fixed delay
+  const submit = async (formSel) => {
+    await page.click(`${formSel} button[type=submit]`);
+    await page.waitForFunction((sel) => { const f = document.querySelector(sel); const b = f && f.querySelector("button[type=submit]");
+      return !f || !f.closest("#modalRoot") || (f.querySelector(".form-err") && !f.querySelector(".form-err").classList.contains("hidden")) || (b && !b.disabled && !f.closest("#modalRoot")); },
+      formSel, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(150);
+  };
 
   await page.goto(base); await page.waitForSelector(".layout", { timeout: 8000 });
   ok(await page.locator(".sidebar").isVisible(), "sidebar visible on desktop");
@@ -226,6 +233,23 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.waitForSelector("#notifPrefsForm"); await page.check("#notifPrefsForm [name=email]"); await submit("#notifPrefsForm");
   d = await db();
   ok(d.notification_prefs.some((p) => p.email_enabled), "user enabled e-mail alerts");
+
+  // ---- XSS: user-entered text must never execute
+  console.log("xss");
+  await page.evaluate(async () => {
+    const x = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>';
+    const db = window.__db;
+    db.customers.push({ id: "cx", company_id: "c-1", name: x, phone: x, notes: x, created_at: new Date().toISOString() });
+    db.cars.push({ id: "carx", company_id: "c-1", name: x, plate: "X" + x, color: x, daily_rate: 1, status: "available", damages: [x], branch_id: "b-1", qr_token: "qx", created_at: new Date().toISOString() });
+    db.rentals.push({ id: "rx", company_id: "c-1", car_id: "carx", customer_id: "cx", customer_name: x, customer_phone: x, contract_no: 99, status: "reserved", notes: x,
+      pickup_at: new Date(Date.now() + 3600e3).toISOString(), return_due_at: new Date(Date.now() + 864e5).toISOString(), charges: [{ label: x, amount: 1 }], extensions: [], paid_total: 0, deposit_held: 0 });
+    db.notifications.push({ id: "nx", company_id: "c-1", type: "booking_request", priority: "high", params: { customer: x, phone: x, car: x }, created_at: new Date().toISOString() });
+    await window.ER.reload();
+  });
+  for (const rt of ["customers", "customers/cx", "vehicles", "vehicles/carx", "rentals?status=all", "rentals/rx", "calendar?view=week", "notifications", "dashboard"]) await go(rt);
+  await page.click("button[data-act=msgMenu]").catch(() => {});
+  await go("rentals/rx"); await page.click("button[data-act=editRental]"); await page.waitForTimeout(300);
+  ok(!(await page.evaluate(() => window.__xss)), "no script execution from user-entered text");
 
   // ---- every route renders in both languages without errors
   console.log("routes: ar + en");

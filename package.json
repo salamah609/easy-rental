@@ -6,6 +6,10 @@
     "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e/smoke.js",
     "serve": "python3 -m http.server 8080",
-    "test:live": "node tests/e2e/live.js"
+    "test:live": "node tests/e2e/live.js",
+    "test:a11y": "node tests/e2e/a11y.js"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.2"
   }
 }

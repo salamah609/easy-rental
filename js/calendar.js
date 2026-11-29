@@ -68,7 +68,7 @@ function viewCalendar(route) {
         <a class="cal-car" href="${ER.href("vehicles/" + c.id)}"><b>${esc(ER.carName(c))}</b><span dir="ltr">${esc(c.plate)}</span>${c.status === "maintenance" || c.status === "out_of_service" ? ER.badge(c.status) : ""}</a>
         <div class="cal-track" style="--cols:${w.cols}">${cells}${bars}${nowLine}</div></div>`;
     }).join("");
-    grid = cars.length ? `<div class="cal" role="grid" aria-label="${tt("nav_calendar")}"><div class="cal-row cal-head"><div class="cal-car"></div><div class="cal-track" style="--cols:${w.cols}">${head}</div></div>${rows}</div>`
+    grid = cars.length ? `<div class="cal" role="region" aria-label="${tt("nav_calendar")}" tabindex="0"><div class="cal-row cal-head"><div class="cal-car"></div><div class="cal-track" style="--cols:${w.cols}">${head}</div></div>${rows}</div>`
       : ER.empty(t("noVehiclesYet"));
   }
   // availability right now / for the chosen day

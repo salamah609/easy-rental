@@ -1,0 +1,51 @@
+// Accessibility audit (axe-core) of the main screens, Arabic and English, against the in-memory Supabase mock.
+// Fails on "serious" or "critical" violations. Run: node tests/e2e/a11y.js   (needs: npm install)
+const http = require("http"), fs = require("fs"), path = require("path");
+const { chromium } = require("playwright");
+const ROOT = path.join(__dirname, "../.."), MOCK = path.join(__dirname, "mock-supabase.js");
+const AXE = require.resolve("axe-core/axe.min.js", { paths: [ROOT] });
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split("?")[0]); if (p === "/") p = "/index.html";
+  const file = p === "/vendor/supabase.js" ? MOCK : path.join(ROOT, p);
+  fs.readFile(file, (e, d) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { "Content-Type": { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" }[path.extname(file)] || "application/octet-stream" }); res.end(d); });
+});
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  const page = await ctx.newPage();
+  await page.goto(base); await page.waitForSelector(".layout");
+  // seed realistic data
+  await page.evaluate(async () => {
+    const db = window.__db, now = Date.now();
+    db.cars.push({ id: "car1", company_id: "c-1", name: "Kia Rio", plate: "B 1", daily_rate: 30, status: "rented", odometer_km: 1000, damages: [], branch_id: "b-1", qr_token: "q1", public_listing: true, depreciation_method: "straight_line", purchase_price: 15000, purchase_date: "2024-01-01", created_at: new Date().toISOString() });
+    db.customers.push({ id: "cu1", company_id: "c-1", name: "Ali", phone: "70123456", created_at: new Date().toISOString() });
+    db.rentals.push({ id: "r1", company_id: "c-1", car_id: "car1", customer_id: "cu1", customer_name: "Ali", contract_no: 1, status: "active", pickup_at: new Date(now - 864e5).toISOString(),
+      return_due_at: new Date(now + 864e5).toISOString(), start_date: "2026-01-01", due_date: "2026-01-03", daily_rate: 30, rental_amount: 60, discount: 0, charges: [], extensions: [], paid_total: 20, deposit_held: 0, created_at: new Date().toISOString() });
+    await window.ER.reload();
+  });
+  const axeSrc = fs.readFileSync(AXE, "utf8");
+  const routes = ["dashboard", "calendar", "rentals", "rentals/r1", "rentals/r1/payments", "customers", "customers/cu1", "vehicles", "vehicles/car1", "maintenance", "insurance",
+    "finance/overview", "reports/vehicles", "notifications", "team/roles", "settings/company", "settings/rental"];
+  const serious = [];
+  for (const lang of ["ar", "en"]) {
+    if (lang === "en") { await page.click("[data-act=lang]"); await page.waitForTimeout(200); }
+    for (const rt of routes) {
+      await page.goto(base + "#/" + rt); await page.waitForTimeout(250);
+      await page.addScriptTag({ content: axeSrc });
+      const res = await page.evaluate(async () => (await window.axe.run(document, { resultTypes: ["violations"] })).violations
+        .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, target: v.nodes[0] && v.nodes[0].target.join(" ") })));
+      for (const v of res) { const line = `${lang} ${rt}: [${v.impact}] ${v.id} — ${v.help} (${v.nodes}× e.g. ${v.target})`; if (["serious", "critical"].includes(v.impact)) serious.push(line); else console.log("  minor: " + line); }
+    }
+  }
+  // a form dialog too
+  await page.goto(base + "#/rentals"); await page.click(".page-head button[data-act=newRental]"); await page.waitForSelector("#rentalForm");
+  await page.addScriptTag({ content: axeSrc });
+  for (const v of await page.evaluate(async () => (await window.axe.run("#modalRoot")).violations.map((x) => ({ id: x.id, impact: x.impact, help: x.help, t: x.nodes[0].target.join(" ") }))))
+    if (["serious", "critical"].includes(v.impact)) serious.push(`booking dialog: [${v.impact}] ${v.id} — ${v.help} (${v.t})`);
+  await browser.close(); server.close();
+  serious.forEach((s) => console.log("  ✗ " + s));
+  console.log(serious.length ? `\n${serious.length} serious/critical accessibility issues` : "\nno serious or critical accessibility issues");
+  process.exit(serious.length ? 1 : 0);
+})().catch((e) => { console.error(e); server.close(); process.exit(1); });

@@ -4,7 +4,7 @@
   --card: #ffffff;
   --ink: #0f172a;
   --ink-2: #334155;
-  --muted: #64748b;
+  --muted: #556274; /* ≥4.5:1 on --bg and white (WCAG AA) */
   --line: #e2e8f0;
   --line-2: #cbd5e1;
   --primary: #1d4ed8;
@@ -29,6 +29,9 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--primary); text-decoration: none; }
+/* links inside running text are underlined so they don't rely on color alone */
+.crumbs a, p a, .profile-head a, .banner a, .info-box a, dd a, .op-list a, .summary a, li > a:not(.nav-i):not(.chip) { text-decoration: underline; text-underline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 a:hover { text-decoration: underline; }
 h1 { font-size: 24px; margin: 0; line-height: 1.25; }
 h2 { font-size: 18px; margin: 0; }
@@ -318,7 +321,7 @@ input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--bad); }
 .cal-bar { position: absolute; top: 7px; bottom: 7px; border-radius: 6px; color: #fff; font-size: 11px; font-weight: 700; padding: 0 6px; display: flex; align-items: center;
   overflow: hidden; white-space: nowrap; text-decoration: none !important; box-shadow: 0 0 0 2px var(--card); z-index: 2; }
 .cal-bar span { overflow: hidden; text-overflow: ellipsis; }
-.st-reserved { background: var(--info); } .st-active { background: var(--primary); } .st-overdue { background: var(--bad); } .st-returned { background: #94a3b8; }
+.st-reserved { background: var(--info); } .st-active { background: var(--primary); } .st-overdue { background: var(--bad); } .st-returned { background: #5b6779; }
 .cal-maint-lg { background: var(--warn); }
 .cal-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bad); z-index: 3; pointer-events: none; }
 @media (max-width: 700px) { .cal-row { grid-template-columns: 110px minmax(560px, 1fr); } }
