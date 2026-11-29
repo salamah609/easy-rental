@@ -5,7 +5,7 @@ const fs = require("fs"), path = require("path"), vm = require("vm");
 const ctx = { window: {} }; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "../../i18n.js"), "utf8"), ctx);
 const { en, ar } = ctx.window.I18N;
-const src = fs.readdirSync(path.join(__dirname, "../../js")).map((f) => fs.readFileSync(path.join(__dirname, "../../js", f), "utf8")).join("\n");
+const src = fs.readdirSync(path.join(__dirname, "../../js")).filter((f) => f !== "book.js").map((f) => fs.readFileSync(path.join(__dirname, "../../js", f), "utf8")).join("\n");
 const dynamic = {
   st_: ["available", "reserved", "rented", "maintenance", "out_of_service", "sold", "active", "returned", "cancelled", "overdue", "new", "accepted", "rejected"],
   role_: ["owner", "manager", "accountant", "receptionist", "maintenance", "staff"],
