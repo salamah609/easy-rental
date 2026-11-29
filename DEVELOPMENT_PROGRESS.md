@@ -1,6 +1,6 @@
 # Development progress — Easy Rental SaaS
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-11-29 (round 2)_
 
 ## Phase 1 — Audit (done)
 
@@ -86,12 +86,36 @@ All items below persist to the database and are covered by tests (see "Tests per
 - RTL/LTR with logical CSS properties; Arabic and English throughout (every key tested in both languages).
 - Loading, empty and error states; confirmation dialogs (with a required reason for voids and cancellations); keyboard support (Esc, Enter on rows); focus management in dialogs; skip link.
 
+### Round 2 (no live Supabase connection; no changes to the production project)
+- **Company time zone everywhere**: dates, times, day boundaries, calendar columns, date filters and the public booking page use the company's time zone (default Asia/Beirut), not the browser's. DST-safe conversion, unit-tested; browser tests run with the browser set to New York.
+- **Early hand-over**: handing a car over before its scheduled time starts the rental at the actual hand-over time (price unchanged, optional checkbox).
+- **Fix**: the return form used an empty rental amount for bookings created by the previous app version (total would have been understated); it now defaults to rate × days and is required.
+- **Large companies**: customers beyond the first 5,000 are found with server-side search (booking form and customer list); profiles of not-yet-loaded customers load on demand.
+- **Booking form** defaults to a vehicle that is actually free for the proposed period.
+- **Dark mode**: follows the device setting or a manual choice (Settings → My account). Contracts, receipts and PDFs stay white.
+- **Accessibility**: automated axe-core audit of 17 screens × 2 languages × 2 themes + the booking dialog. All serious/critical issues fixed (text contrast to WCAG AA, underlined in-text links, calendar ARIA, landmark names, sortable-column state).
+- **Security test**: script/HTML payloads in customer, vehicle, booking and notification fields are rendered as text everywhere (XSS test).
+- **E-mail alerts and automatic WhatsApp reminders**: fully written and unit-tested, but **pending your approval** (server changes) — see below. The settings screens for them stay hidden until the server part is installed, so no non-working buttons are shown.
+- **Real-backend test script** (`npm run test:live`) ready for when network access to Supabase is allowed.
+- **CI**: GitHub Actions workflow runs unit, browser-workflow and accessibility tests on every push (no secrets, no access to Supabase).
+
+## Pending your approval (written, tested locally, NOT applied/deployed)
+Nothing below has touched the production Supabase project.
+
+| Item | Files | What you need to do |
+|---|---|---|
+| E-mail alerts to staff + automatic WhatsApp reminders to customers (return reminder, overdue notice, payment reminder) | `supabase/pending/20261130000000_notification_delivery.sql`, `supabase/pending/functions/notify-dispatch/` | 1. Create a Vault secret: `select vault.create_secret('<random 40+ chars>', 'notify_dispatch_secret');` 2. Set the same value as Edge Function secret `DISPATCH_SECRET`. 3. Deploy `notify-dispatch` **with JWT verification off** (it authenticates with the secret header; it is called by pg_cron). 4. Apply the SQL file (enables `pg_net`, adds the outbox table, queue function and a 15-minute cron job). 5. Each company then enters its Resend API key + sender in Settings → Integrations, and (for WhatsApp reminders) creates Meta-approved templates and enters their names. |
+| Network access for end-to-end tests | — | Allow host `ovvfncpbasnerrpqngkh.supabase.co` in the cloud environment's network settings (declined earlier while you were away; not requested again). |
+| Leaked-password protection | — | Supabase Dashboard → Authentication → Passwords → enable. |
+| Super Admin account | — | `insert into platform_admins (user_id) values ('<your auth user id>');` |
+| Go live | — | Merge branch `ccr-5594a1c0-un7luy` into `main` (GitHub Pages deploys it). |
+
 ## In progress / remaining
-- **Email delivery** of notifications: preferences are stored and the architecture is ready, but no email provider is connected yet (needs a provider such as Resend or SES, plus an Edge Function).
-- **Automatic WhatsApp alerts** (sending reminders without a click): manual sending works (link or Cloud API); scheduled sending still needs a job. Outside Meta's 24-hour window the Cloud API requires pre-approved template messages, which are not implemented yet.
+- **E-mail alerts / automatic WhatsApp reminders**: implemented, waiting for approval to install (see above). WhatsApp alerts to *staff* are not offered (members have no phone number in the system); staff get in-app and e-mail alerts.
+- **Revenue recognition option**: revenue is recognised when a rental is completed. Pro-rating long rentals across months would need a change to the `finance_summary` / `vehicle_stats` functions (a server change, so not done in this round).
 - **Subscription billing**: architecture only (plans, limits, `subscription_ends_at`); no payment gateway, by design.
 - **GPS provider adapters**: the generic webhook works for providers that can forward HTTP; provider-specific integrations and an embedded map are not built (links open OpenStreetMap).
-- **Real-backend browser tests**: see Known issues.
+- **Real-backend browser tests**: blocked, see "Blocked tests".
 
 ## Database changes (migrations in `supabase/migrations/`, all applied to `salams-cars`)
 | Migration | Summary |
@@ -114,23 +138,33 @@ Edge Function: `supabase/functions/whatsapp-send` (deployed, JWT required).
 ## Tests performed
 | Suite | How to run | Result |
 |---|---|---|
-| Business logic (pricing tiers, grace, late fees, mileage, totals, ledger, currency, depreciation, conflicts, reminders, maintenance status, templates, WhatsApp numbers) | `npm test` | 17/17 pass |
+| Business logic (pricing tiers, grace, late fees, mileage, totals, ledger, currency, depreciation, conflicts, reminders, maintenance status, templates, WhatsApp numbers, time zones incl. DST) | `npm test` | 18/18 pass |
 | i18n completeness (every key in both languages, matching placeholders) | `npm test` | 3/3 pass |
+| E-mail/WhatsApp dispatcher (pending feature) with mocked Resend and Meta APIs: rendering, escaping, template parameters, retries, permanent failures, texts identical to the app | `npm test` | 6/6 pass |
 | Database security & logic (~65 assertions: tenant isolation, plan self-upgrade blocked, overlapping/contained/back-to-back bookings, extension conflicts, maintenance blocks hand-over, legacy client path, LBP conversion, deposits ≠ revenue, payment immutability/no delete/void, receipts, return flow, maintenance schedules → expenses, notifications incl. auto-resolve, audit, receptionist and maintenance-employee permissions, public booking as anon) | `tests/db/security_and_logic.sql` (runs in a transaction and rolls back) | Pass |
 | Analytics figures vs hand-computed values | `tests/db/analytics.sql` | Pass |
-| UI workflows (308 checks): add vehicle with insurance → booking with new customer, discount, advance and deposit → hand-over inspection → LBP payment → extension → return with mileage and deposit settlement → contract version + signature → maintenance → expense → customer alert → invite → settings; every route in Arabic and English; mobile overflow; public booking page | `node tests/e2e/smoke.js` | 308/308 pass |
+| UI workflows (319 checks, browser in a foreign time zone): add vehicle with insurance → booking with new customer, discount, advance and deposit → early hand-over inspection → LBP payment → extension → return with mileage and deposit settlement → contract version + signature → maintenance → expense → customer alert → large-tenant customer search → invite → settings → pending-feature gating → XSS payloads; every route in Arabic and English; mobile overflow; public booking page | `node tests/e2e/smoke.js` | 319/319 pass (5 consecutive runs) |
+| Accessibility (axe-core): 17 screens × Arabic/English × light/dark + booking dialog | `node tests/e2e/a11y.js` | 0 serious/critical |
 | Supabase security advisor | MCP | Only intentional security-definer RPC warnings (each checks permissions internally) + one dashboard setting (below) |
 
+## Blocked tests (need network access to Supabase from the build environment)
+| Test | Why blocked | How to run once allowed |
+|---|---|---|
+| Real-backend browser workflow (`tests/e2e/live.js`): sign in → create company → vehicle → booking → server double-booking rejection → hand-over → return settlement → finance summary → audit log → notifications RPC → plan self-upgrade rejected | The network proxy refuses `ovvfncpbasnerrpqngkh.supabase.co`; the script detects this and exits with "BLOCKED" | `E2E_EMAIL=… E2E_PASSWORD=… npm run test:live` with a confirmed test account. Cleanup: `delete from companies where name like 'E2E %';` |
+| Re-running the SQL suites after round 2 | Not needed for round 2 (no SQL changed) and not run, per instruction not to touch the project | Paste `tests/db/*.sql` into the SQL editor (each rolls back) |
+| `notify-dispatch` Edge Function against real Resend/Meta | Not deployed (pending approval); no provider credentials | After installing (see "Pending your approval"): configure a company, enable e-mail in your notification preferences, wait one cron cycle, check Settings → Integrations → Delivery log |
+| `whatsapp-send` Edge Function against Meta | Needs a company's real Meta credentials | Configure WhatsApp in Settings → Integrations and send a message from a booking |
+| Storage uploads (photos, invoices, signed contracts) against real buckets | Mocked in browser tests | Covered by the live script's flow when run manually; upload a document from a vehicle's Documents tab |
+
+The UI tests use an isolated in-memory mock of supabase-js (`tests/e2e/mock-supabase.js`, served only to the test browser); database behaviour was verified separately on the real database in round 1 with transactional tests that roll back.
+
 ## Known issues
-- **The browser tests use an in-memory mock of supabase-js**: the build container's network could not reach the Supabase host, so the UI was verified against a mock and the database logic separately against the real database. Before selling, run one manual pass against the real project (sign-up → company → vehicle → booking → return → payment).
+- **Browser tests run against a mock** (see "Blocked tests"). Before selling, run `npm run test:live` or one manual pass against the real project.
 - **Enable leaked-password protection** in Supabase Dashboard → Authentication → Passwords (advisor warning; dashboard-only setting).
 - **Super Admin** accounts are added by SQL: `insert into platform_admins (user_id) values ('<auth user id>');`
 - **Revenue recognition**: a rental's full revenue is recognised in the period it is returned; long rentals spanning months are not pro-rated.
-- **Time zones**: times are entered and shown in the browser's time zone; day boundaries in reports use the company time zone (default Asia/Beirut). Staff working from another time zone would see shifted times.
-- **Early hand-over**: picking a car up before the scheduled time keeps the scheduled pick-up time for pricing.
 - **Contract PDFs** are rendered as images (html2pdf), so text in the PDF is not selectable. Arabic shaping is correct.
-- The customer list loads up to 5,000 customers in the browser (booking form search); larger tenants would need server-side search.
-- No dark mode.
+- The automatic 15-minute notification job covers alerts; e-mail/WhatsApp delivery needs the pending install.
 
 ## Deployment
 1. Merge this branch into `main`. GitHub Pages serves the static files; no build step.
