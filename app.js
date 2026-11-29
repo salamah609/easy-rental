@@ -683,9 +683,55 @@ function rentalDetail(id) {
       <p class="info hidden" id="upMsg" style="margin-top:8px"></p>
     </div>
     <div class="row">
-      ${!r.returned_at && canWrite() ? `<button class="btn" data-act="returnForm" data-id="${esc(r.id)}">${esc(t("returnCar"))}</button>` : ""}
+      ${!r.returned_at && canWrite() ? `<button class="btn" data-act="returnForm" data-id="${esc(r.id)}">${esc(t("returnCar"))}</button>
+        <button class="btn sec" data-act="rentalEdit" data-id="${esc(r.id)}">✏️ ${esc(t("edit"))}</button>` : ""}
       ${isOwner() ? `<button class="btn bad" data-act="del" data-table="rentals" data-id="${esc(r.id)}">${esc(t("delete"))}</button>` : ""}
     </div>`);
+}
+
+function rentalEditForm(id) {
+  const r = S.rentals.find((x) => x.id === id); if (!r || r.returned_at) return;
+  const car = carById(r.car_id) || { name: "—", plate: "" };
+  const v = (x) => esc(x ?? "");
+  openSheet(`${t("edit")} — ${t("contract")} #${r.contract_no ?? ""}`, `
+  <form class="form" id="rentalEditForm" data-id="${esc(id)}">
+    <div class="summary"><b>${esc(car.name)}</b> <span dir="ltr">${esc(car.plate)}</span></div>
+    ${r.signed_contract_path ? `<p class="banner" style="margin:0">${esc(t("editSignedWarn"))}</p>` : ""}
+    <label class="f">${esc(t("customerName"))} *<input name="customer_name" required maxlength="120" value="${v(r.customer_name)}"></label>
+    <div class="grid2">
+      <label class="f">${esc(t("phone"))}<input name="customer_phone" type="tel" maxlength="40" dir="ltr" value="${v(r.customer_phone)}"></label>
+      <label class="f">${esc(t("idNumber"))}<input name="customer_id_number" maxlength="60" value="${v(r.customer_id_number)}"></label>
+      <label class="f">${esc(t("license"))}<input name="customer_license" maxlength="60" value="${v(r.customer_license)}"></label>
+      <label class="f">${esc(t("startDate"))} *<input name="start_date" type="date" required value="${v(r.start_date)}"></label>
+      <label class="f">${esc(t("dueDate"))} *<input name="due_date" type="date" required value="${v(r.due_date)}"></label>
+      <label class="f">${esc(t("dailyRate"))} *<input name="daily_rate" type="number" min="0" step="0.01" required value="${v(r.daily_rate)}"></label>
+      <label class="f">${esc(t("deposit"))}<input name="deposit" type="number" min="0" step="0.01" value="${v(r.deposit)}"></label>
+      <label class="f">${esc(t("advancePaid"))}<input name="advance_paid" type="number" min="0" step="0.01" value="${v(r.advance_paid)}"></label>
+      <label class="f">${esc(t("outKm"))}<input name="out_km" type="number" min="0" value="${v(r.out_km)}"></label>
+      <label class="f">${esc(t("outFuel"))} (0–8)<input name="out_fuel" type="number" min="0" max="8" value="${v(r.out_fuel)}"></label>
+      <label class="f">${esc(t("kmPerDay"))}<input name="km_per_day" type="number" min="0" value="${v(r.km_per_day)}"></label>
+      <label class="f">${esc(t("extraKmRate"))}<input name="extra_km_rate" type="number" min="0" step="0.01" value="${v(r.extra_km_rate)}"></label>
+    </div>
+    <label class="f">${esc(t("outDamages"))}<input name="out_damages" value="${v(damagesToText(r.out_damages))}"></label>
+    <label class="f">${esc(t("notes"))}<textarea name="notes" maxlength="2000">${v(r.notes)}</textarea></label>
+    <p class="err hidden" id="editErr"></p>
+    <button class="btn block" type="submit">${esc(t("save"))}</button>
+  </form>`);
+}
+async function saveRentalEdit(form) {
+  const fd = new FormData(form); const err = $("#editErr"); err.classList.add("hidden");
+  const s0 = fd.get("start_date"), d0 = fd.get("due_date");
+  if (!s0 || !d0 || d0 <= s0) { err.textContent = t("dateOrder"); err.classList.remove("hidden"); return false; }
+  const { error } = await sb.from("rentals").update({
+    customer_name: fd.get("customer_name").trim(), customer_phone: fd.get("customer_phone").trim() || null,
+    customer_id_number: fd.get("customer_id_number").trim() || null, customer_license: fd.get("customer_license").trim() || null,
+    start_date: s0, due_date: d0, daily_rate: num(fd.get("daily_rate")), deposit: optNum(fd.get("deposit")),
+    advance_paid: num(fd.get("advance_paid")), out_km: optNum(fd.get("out_km")), out_fuel: optNum(fd.get("out_fuel")),
+    km_per_day: optNum(fd.get("km_per_day")), extra_km_rate: optNum(fd.get("extra_km_rate")),
+    out_damages: textToDamages(fd.get("out_damages")), notes: fd.get("notes").trim() || null,
+  }).eq("id", form.dataset.id);
+  if (error) throw error;
+  return form.dataset.id;
 }
 
 function returnForm(id) {
@@ -968,6 +1014,7 @@ document.addEventListener("click", async (e) => {
       case "rental": rentalDetail(el.dataset.id); break;
       case "newRental": rentalForm(el.dataset.car); break;
       case "returnForm": returnForm(el.dataset.id); break;
+      case "rentalEdit": rentalEditForm(el.dataset.id); break;
       case "print": printContract(el.dataset.id); break;
       case "pdf": await downloadPdf(el.dataset.id, el); break;
       case "viewSigned": await viewSigned(el.dataset.id); break;
@@ -1045,6 +1092,10 @@ document.addEventListener("submit", async (e) => {
       case "companyForm": await saveCompany(f); toast(t("saved")); render(); return;
       case "rentalForm": {
         const id = await saveRental(f); if (!id) return;
+        closeSheet(); toast(t("saved")); await reload(); rentalDetail(id); return;
+      }
+      case "rentalEditForm": {
+        const id = await saveRentalEdit(f); if (!id) return;
         closeSheet(); toast(t("saved")); await reload(); rentalDetail(id); return;
       }
       case "returnForm": {
