@@ -1,6 +1,32 @@
 # Development progress — Easy Rental SaaS
 
-_Last updated: 2026-11-29 (round 3: audit)_
+_Last updated: 2026-11-29 (round 3: audit; paused)_
+
+## ▶ Resume here (paused 2026-11-29, usage limit)
+**State:** all work committed and pushed to `ccr-5594a1c0-un7luy` (not merged to `main`, no pull request). Working tree clean.
+Production Supabase: round-1 migrations applied (listed below); nothing changed since. Pending server work is in `supabase/pending/` (not applied).
+
+**Last test run:** unit 28/28 · browser workflows 320/320 (mocked Supabase) · accessibility 0 serious/critical · real-DB security suite pass (rolled back) · live end-to-end **BLOCKED** (network). No failing tests.
+
+**Blockers / needs the owner:**
+1. Apply `supabase/pending/20261201000000_audit_fixes.sql` (customer-document access by role, ledger limits, branch check) and redeploy `whatsapp-send` (permission fix).
+2. Allow host `ovvfncpbasnerrpqngkh.supabase.co` in the cloud environment, then `E2E_EMAIL=… E2E_PASSWORD=… npm run test:live`.
+3. Supabase dashboard: enable leaked-password protection; check e-mail confirmation and minimum password length.
+4. Decide: Free Trial branch limit (1 vs feature "multiple branches"); trial-abuse limits; payment provider for subscriptions; GPS provider.
+5. Optional install: e-mail alerts + automatic WhatsApp reminders (`supabase/pending/20261130000000_notification_delivery.sql` + `notify-dispatch`, steps in "Pending your approval").
+6. Super Admin: `insert into platform_admins (user_id) values ('<user id>');`
+
+**Next implementation steps, in priority order:**
+1. After approval: apply the audit fixes, redeploy `whatsapp-send`, re-run `tests/db/security_and_logic.sql` and the document/ledger probes.
+2. Run the live end-to-end test; fix anything it finds; then merge to `main`.
+3. Monthly installments: `rental_installments` table, schedule generation on monthly bookings/extensions, payment allocation, overdue-installment alerts, booking-page UI, pro-rata revenue in `finance_summary` / `vehicle_stats`.
+4. Subscription payment gateway (after the provider decision): checkout page, webhook Edge Function updating plan/end date, invoices, failed-payment handling.
+5. Text (searchable) PDF contracts: server-side Chromium rendering of the existing contract HTML.
+6. Staff phone numbers + WhatsApp alerts to staff: member phone field and opt-in, Meta staff template, staff branch in `queue_deliveries` / `notify-dispatch`.
+7. GPS provider adapter(s) + embedded map (Leaflet/OSM) with live refresh.
+8. Smaller items from the audit: customer credit for unrefunded cancelled bookings, trial plan consistency, optional pro-rata utilization edge case.
+
+**How to run tests:** `npm install` · `npm test` · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:live` (needs network + test account) · `tests/db/*.sql` in the SQL editor (rolls back).
 
 ## Phase 1 — Audit (done)
 
