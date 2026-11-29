@@ -107,6 +107,17 @@ function latestIns(carId, kind) {
   return S.insurances.filter((i) => i.car_id === carId && i.kind === kind)
     .sort((a, b) => String(b.end_date).localeCompare(String(a.end_date)))[0] || null;
 }
+const INS_WARN_DAYS = 5;
+// latest policy of each kind per car that ends within 5 days or has already ended
+function insAlerts() {
+  const out = [];
+  for (const c of S.cars) for (const k of INS_KINDS) {
+    const i = latestIns(c.id, k); if (!i) continue;
+    const left = diffDays(today(), i.end_date);
+    if (left <= INS_WARN_DAYS) out.push({ ...i, left });
+  }
+  return out.sort((a, b) => a.left - b.left);
+}
 function hasValidCP(carId) { const i = latestIns(carId, "CP"); return !!(i && i.end_date >= today() && i.start_date <= today()); }
 
 // ---------------------------------------------------------------- data
@@ -282,8 +293,16 @@ function render() {
   <nav class="tabs">${TABS.map(([k, ic]) => `<button class="${S.view === k ? "on" : ""}" data-act="tab" data-v="${k}"><span class="ic">${ic}</span>${esc(t(k))}</button>`).join("")}</nav>
   <main>
     ${!companyActive() ? `<div class="banner">${esc(t("readOnly"))}</div>` : ""}
+    ${insBanner()}
     ${views[S.view]()}
   </main>`;
+}
+
+function insBanner() {
+  const a = insAlerts(); if (!a.length) return "";
+  const expired = a.filter((x) => x.left < 0).length;
+  return `<button class="banner ${expired ? "bad" : ""}" data-act="insAlerts" style="width:100%;text-align:start;border:none;cursor:pointer;font:inherit">
+    ⚠️ <b>${a.length}</b> ${esc(t("insAlertBanner"))}${expired ? ` (${expired} ${esc(t("expired"))})` : ""} ›</button>`;
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -295,8 +314,7 @@ function viewDashboard() {
   const dueToday = active.filter((r) => r.due_date === today());
   const month = today().slice(0, 7);
   const revenue = S.rentals.filter((r) => r.returned_at && String(r.returned_at).slice(0, 7) === month).reduce((s, r) => s + num(r.total), 0);
-  const in30 = addDays(today(), 30);
-  const insExp = S.insurances.filter((i) => i.end_date <= in30 && i.end_date >= addDays(today(), -7));
+  const insExp = insAlerts();
   const service = S.cars.filter((c) => c.next_service_km && c.odometer_km !== null && num(c.next_service_km) - num(c.odometer_km) <= 1000);
 
   return `
@@ -514,7 +532,7 @@ function rentalItem(r) {
     <div class="main"><div class="t">#${esc(r.contract_no ?? "")} · ${esc(car.name)} <span class="s" dir="ltr">${esc(car.plate)}</span></div>
       <div class="s">${esc(r.customer_name)}${r.customer_phone ? ` · <span dir="ltr">${esc(r.customer_phone)}</span>` : ""}</div>
       <div class="s">${fmtDate(r.start_date)} ${S.lang === "ar" ? "←" : "→"} ${fmtDate(r.returned_at || r.due_date)}</div></div>
-    <div class="side">${statusBadge(st)}<div class="amt">${money(amount)}</div>${r.returned_at ? "" : `<div class="s">${esc(t("expected"))}</div>`}</div>
+    <div class="side">${statusBadge(st)}${r.signed_contract_path ? "" : `<div><span class="badge b-warn">${esc(t("unsigned"))}</span></div>`}<div class="amt">${money(amount)}</div>${r.returned_at ? "" : `<div class="s">${esc(t("expected"))}</div>`}</div>
   </div>`;
 }
 
@@ -651,9 +669,21 @@ function rentalDetail(id) {
       <dt>${esc(t("expected"))}</dt><dd><b>${money(expectedTotal(r))}</b></dd>`}
       <dt>${esc(t("notes"))}</dt><dd>${esc(r.notes || "—")}</dd>
     </dl>
+    <div class="summary" style="margin-bottom:12px">
+      <div class="ln"><b>✍️ ${esc(t("signedContract"))}</b>
+        ${r.signed_contract_path ? `<span class="badge b-ok">${esc(t("uploaded"))} ${fmtDate(String(r.signed_uploaded_at || "").slice(0, 10))}</span>` : `<span class="badge b-warn">${esc(t("unsigned"))}</span>`}</div>
+      <p class="info" style="margin:6px 0 10px">${esc(t(r.signed_contract_path ? "signedHint2" : "signedHint"))}</p>
+      <div class="row">
+        <button class="btn sm" data-act="pdf" data-id="${esc(r.id)}">📄 ${esc(t("downloadPdf"))}</button>
+        <button class="btn sm sec" data-act="print" data-id="${esc(r.id)}">🖨 ${esc(t("printContract"))}</button>
+        ${r.signed_contract_path ? `<button class="btn sm sec" data-act="viewSigned" data-id="${esc(r.id)}">👁 ${esc(t("viewSigned"))}</button>` : ""}
+        ${canWrite() ? `<label class="btn sm ${r.signed_contract_path ? "sec" : ""}" style="display:inline-flex;align-items:center">⬆️ ${esc(t(r.signed_contract_path ? "replaceSigned" : "uploadSigned"))}
+          <input type="file" accept="application/pdf,image/*" data-upload="${esc(r.id)}" style="display:none"></label>` : ""}
+      </div>
+      <p class="info hidden" id="upMsg" style="margin-top:8px"></p>
+    </div>
     <div class="row">
       ${!r.returned_at && canWrite() ? `<button class="btn" data-act="returnForm" data-id="${esc(r.id)}">${esc(t("returnCar"))}</button>` : ""}
-      <button class="btn sec" data-act="print" data-id="${esc(r.id)}">🖨 ${esc(t("printContract"))}</button>
       ${isOwner() ? `<button class="btn bad" data-act="del" data-table="rentals" data-id="${esc(r.id)}">${esc(t("delete"))}</button>` : ""}
     </div>`);
 }
@@ -702,41 +732,103 @@ async function saveReturn(form) {
   return r.id;
 }
 
-function printContract(id) {
-  const r = S.rentals.find((x) => x.id === id); if (!r) return;
+function contractHTML(r) {
   const car = carById(r.car_id) || {}; const co = S.company;
   const days = rentDays(r.start_date, r.returned_at || r.due_date);
   const amount = r.returned_at ? num(r.total) : expectedTotal(r);
   const row = (a, b) => `<tr><th>${esc(t(a))}</th><td>${b}</td></tr>`;
-  $("#printArea").innerHTML = `
-    <div dir="${S.lang === "ar" ? "rtl" : "ltr"}">
-    <h1>${esc(co.name)}</h1>
-    <div>${esc(co.address || "")} ${co.phone ? " · " + esc(co.phone) : ""}</div>
-    <h2>${esc(t("contract"))} #${esc(r.contract_no ?? "")}</h2>
+  const ins = INS_KINDS.map((k) => { const i = latestIns(r.car_id, k); return i ? `<tr><th>${esc(insLabel(k))}</th><td>${fmtDate(i.start_date)} → ${fmtDate(i.end_date)}</td></tr>` : ""; }).join("");
+  return `<div class="contract-doc" dir="${S.lang === "ar" ? "rtl" : "ltr"}" lang="${S.lang}">
+    <div class="cd-head"><div><h1>${esc(co.name)}</h1><div>${esc(co.address || "")}${co.phone ? " · " + esc(co.phone) : ""}</div></div>
+      <div class="cd-no">${esc(t("contract"))} <b>#${esc(r.contract_no ?? "")}</b><br>${esc(t("date"))}: ${fmtDate(String(r.created_at || today()).slice(0, 10))}</div></div>
+    <h3>${esc(t("customer"))}</h3>
     <table>
-      ${row("customer", esc(r.customer_name))}
+      ${row("customerName", esc(r.customer_name))}
       ${row("phone", esc(r.customer_phone || ""))}
       ${row("idNumber", esc(r.customer_id_number || ""))}
       ${row("license", esc(r.customer_license || ""))}
+    </table>
+    <h3>${esc(t("car"))}</h3>
+    <table>
       ${row("car", esc(car.name || "") + " — " + esc(car.plate || "") + (car.color ? " — " + esc(car.color) : ""))}
+      ${row("outKm", esc(r.out_km ?? "—"))}
+      ${row("outFuel", r.out_fuel !== null && r.out_fuel !== undefined ? esc(r.out_fuel) + "/8" : "—")}
+      ${row("outDamages", esc(damagesToText(r.out_damages) || "—"))}
+      ${ins}
+    </table>
+    <h3>${esc(t("rentalDetails"))}</h3>
+    <table>
       ${row("startDate", fmtDate(r.start_date))}
       ${row("dueDate", fmtDate(r.due_date))}
       ${r.returned_at ? row("returnedAt", fmtDate(r.returned_at)) : ""}
       ${row("dailyRate", money(r.daily_rate) + " × " + days + " " + esc(t("days")))}
-      ${row("deposit", r.deposit !== null ? money(r.deposit) : "—")}
-      ${row("advancePaid", money(r.advance_paid))}
-      ${row("outKm", esc(r.out_km ?? "—"))}
-      ${row("outFuel", r.out_fuel !== null ? esc(r.out_fuel) + "/8" : "—")}
       ${row("kmPerDay", esc(r.km_per_day ?? "—"))}
-      ${row("extraKmRate", r.extra_km_rate !== null ? money(r.extra_km_rate) : "—")}
-      ${row("outDamages", esc(damagesToText(r.out_damages) || "—"))}
+      ${row("extraKmRate", r.extra_km_rate !== null && r.extra_km_rate !== undefined ? money(r.extra_km_rate) : "—")}
+      ${row("deposit", r.deposit !== null && r.deposit !== undefined ? money(r.deposit) : "—")}
+      ${row("advancePaid", money(r.advance_paid))}
       ${r.returned_at ? row("inKm", esc(r.in_km ?? "—")) + row("inFuel", r.in_fuel !== null ? esc(r.in_fuel) + "/8" : "—") + row("extraKm", money(r.extra_km_charge)) + row("extraCharges", money(r.extra_charges)) + row("depositDeduction", money(r.deposit_deduction)) : ""}
       ${row(r.returned_at ? "total" : "expected", "<b>" + money(amount) + "</b>")}
     </table>
-    ${co.contract_terms ? `<div class="terms">${esc(co.contract_terms)}</div>` : ""}
-    <div class="sig"><div>${esc(t("customer"))} — ${esc(t("signature"))}</div><div>${esc(t("company"))} — ${esc(t("signature"))}</div></div>
-    </div>`;
+    ${co.contract_terms ? `<h3>${esc(t("termsTitle"))}</h3><div class="terms">${esc(co.contract_terms)}</div>` : ""}
+    <p class="cd-agree">${esc(t("agreeLine"))}</p>
+    <div class="sig"><div>${esc(t("customer"))} — ${esc(t("signature"))}<br><br>${esc(r.customer_name)}</div><div>${esc(t("company"))} — ${esc(t("signature"))}<br><br>${esc(co.name)}</div></div>
+  </div>`;
+}
+
+function printContract(id) {
+  const r = S.rentals.find((x) => x.id === id); if (!r) return;
+  $("#printArea").innerHTML = contractHTML(r);
   try { window.print(); } catch { /* not allowed in some frames */ }
+}
+
+let pdfLib;
+function loadPdfLib() {
+  if (window.html2pdf) return Promise.resolve();
+  if (!pdfLib) pdfLib = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "vendor/html2pdf.bundle.min.js";
+    sc.onload = res; sc.onerror = () => { pdfLib = null; rej(new Error(t("error"))); }; document.head.appendChild(sc);
+  });
+  return pdfLib;
+}
+async function downloadPdf(id, btn) {
+  const r = S.rentals.find((x) => x.id === id); if (!r) return;
+  const old = btn ? btn.textContent : ""; if (btn) { btn.disabled = true; btn.textContent = "…"; }
+  const holder = document.createElement("div"); holder.className = "pdf-holder"; holder.innerHTML = contractHTML(r);
+  document.body.appendChild(holder);
+  try {
+    await loadPdfLib();
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    await window.html2pdf().set({
+      margin: [10, 10, 12, 10], filename: `contract-${r.contract_no ?? r.id}.pdf`,
+      image: { type: "jpeg", quality: 0.95 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }, pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".sig", "h3"] },
+    }).from(holder.firstElementChild).save();
+  } finally {
+    holder.remove(); if (btn) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+
+async function uploadSigned(rentalId, file) {
+  const msg = $("#upMsg");
+  const show = (m, bad) => { if (msg) { msg.textContent = m; msg.classList.remove("hidden"); msg.style.color = bad ? "var(--bad)" : ""; } };
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) { show(t("fileTooBig"), true); return; }
+  const ext = (file.name.split(".").pop() || (file.type === "application/pdf" ? "pdf" : "jpg")).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+  const path = `${S.company.id}/${rentalId}/signed-${Date.now()}.${ext}`;
+  show(t("uploading"));
+  const up = await sb.storage.from("contracts").upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (up.error) { show(up.error.message, true); return; }
+  const { error } = await sb.from("rentals").update({ signed_contract_path: path, signed_uploaded_at: new Date().toISOString() }).eq("id", rentalId);
+  if (error) { show(error.message, true); return; }
+  toast(t("saved")); await reload(); rentalDetail(rentalId);
+}
+
+async function viewSigned(id) {
+  const r = S.rentals.find((x) => x.id === id); if (!r || !r.signed_contract_path) return;
+  const w = window.open("", "_blank");
+  const { data, error } = await sb.storage.from("contracts").createSignedUrl(r.signed_contract_path, 600);
+  if (error) { if (w) w.close(); throw error; }
+  if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
 }
 
 // ---------------------------------------------------------------- insurance
@@ -744,7 +836,7 @@ function insItem(i) {
   const car = carById(i.car_id) || { name: "—", plate: "" };
   const left = diffDays(today(), i.end_date);
   const b = left < 0 ? `<span class="badge b-bad">${esc(t("expired"))}</span>`
-    : left <= 30 ? `<span class="badge b-warn">${esc(t("expiresIn"))} ${left} ${esc(t("days"))}</span>`
+    : left <= INS_WARN_DAYS ? `<span class="badge b-warn">${left === 0 ? esc(t("expiresToday")) : esc(t("expiresIn")) + " " + left + " " + esc(t("days"))}</span>`
     : `<span class="badge b-ok">${fmtDate(i.end_date)}</span>`;
   return `<div class="item" data-act="insForm" data-id="${esc(i.id)}">
     <div style="font-size:26px">🛡️</div>
@@ -877,6 +969,9 @@ document.addEventListener("click", async (e) => {
       case "newRental": rentalForm(el.dataset.car); break;
       case "returnForm": returnForm(el.dataset.id); break;
       case "print": printContract(el.dataset.id); break;
+      case "pdf": await downloadPdf(el.dataset.id, el); break;
+      case "viewSigned": await viewSigned(el.dataset.id); break;
+      case "insAlerts": openSheet(t("insAlertTitle"), `<div class="list">${insAlerts().map(insItem).join("")}</div>`); break;
       case "insForm": insForm(el.dataset.id, el.dataset.car); break;
       case "rfilter": S.rentalFilter = el.dataset.v; render(); break;
       case "newCompany": S.company = null; closeSheet(); renderSetup(); break;
@@ -905,6 +1000,7 @@ document.addEventListener("click", async (e) => {
 
 document.addEventListener("change", async (e) => {
   const el = e.target;
+  if (el.dataset.upload) { try { await uploadSigned(el.dataset.upload, el.files[0]); } catch (err) { fail(err); } el.value = ""; return; }
   if (el.dataset.act === "switchCo") { try { await selectCompany(el.value); render(); } catch (err) { fail(err); } return; }
   if (el.form && el.form.id === "rentalForm") { if (el.name === "car_id") fillFromCar(); else updateRentalSummary(); }
   if (el.form && el.form.id === "returnForm") updateReturnSummary();
