@@ -53,15 +53,14 @@ Object.assign(ER.actions, {
     ER.sheet(t("notificationPrefs"), `<form class="form" id="notifPrefsForm"><p class="muted">${tt("notifPrefsHint")}</p>
       <div class="checks cols2">${NOTIF_TYPES.map((k) => `<label class="check"><input type="checkbox" name="t" value="${k}" ${muted.has(k) ? "" : "checked"}> ${tt("ntype_" + k)}</label>`).join("")}</div>
       <fieldset><legend>${tt("channels")}</legend><label class="check"><input type="checkbox" checked disabled> ${tt("inApp")}</label>
-        <label class="check"><input type="checkbox" name="email" ${S.prefs && S.prefs.email_enabled ? "checked" : ""}> ${tt("emailChannel")}</label>
-        <label class="check"><input type="checkbox" name="whatsapp" ${S.prefs && S.prefs.whatsapp_enabled ? "checked" : ""}> ${tt("whatsappChannel")}</label>
-        <p class="muted small">${tt("channelsNote")}</p></fieldset>
+        ${S.capabilities && S.capabilities.delivery ? `<label class="check"><input type="checkbox" name="email" ${S.prefs && S.prefs.email_enabled ? "checked" : ""}> ${tt("emailChannel")} <span class="muted small">(${esc(S.user.email || "")})</span></label>
+          <p class="muted small">${tt("emailChannelNote")}</p>` : `<input type="hidden" name="email" value=""><p class="muted small">${tt("channelsNote")}</p>`}</fieldset>
       <button class="btn block" type="submit">${tt("save")}</button></form>`);
   },
 });
 ER.forms.notifPrefsForm = async (f) => {
   const on = new Set(ER.$$("input[name=t]:checked", f).map((x) => x.value));
-  const row = { company_id: S.company.id, user_id: S.user.id, muted_types: NOTIF_TYPES.filter((k) => !on.has(k)), email_enabled: f.email.checked, whatsapp_enabled: f.whatsapp.checked, updated_at: new Date().toISOString() };
+  const row = { company_id: S.company.id, user_id: S.user.id, muted_types: NOTIF_TYPES.filter((k) => !on.has(k)), email_enabled: !!f.email.checked, updated_at: new Date().toISOString() };
   S.prefs = ER.check(await sb.from("notification_prefs").upsert(row, { onConflict: "company_id,user_id" }).select().single());
   ER.closeSheet(); ER.updateBell(); ER.render(); ER.toast(t("saved"), "ok");
 };
@@ -289,7 +288,8 @@ Content-Type: application/json
 
 {"p_token": "&lt;token&gt;", "p_device_id": "&lt;device id&gt;", "p_lat": 33.89, "p_lng": 35.50, "p_speed_kmh": 0, "p_recorded_at": "2026-01-01T10:00:00Z"}</pre>
       ${can ? `<button class="btn sm" data-act="rotateGps">${tt(gps ? "rotateToken" : "generateToken")}</button>` : ""}` : `<div class="banner">${tt("errPlanFeature")}</div>`}
-      <p class="muted small">${tt("geofenceHint")}</p>${ER.hasFeature("gps") ? geofencesBlock(can) : ""}</div>`;
+      <p class="muted small">${tt("geofenceHint")}</p>${ER.hasFeature("gps") ? geofencesBlock(can) : ""}</div>
+      ${S.capabilities && S.capabilities.delivery ? deliveryBlocks(data || [], can) : ""}`;
   } else if (tab === "subscription") {
     const p = S.plan || {};
     const use = (n, lim) => `${n}${lim !== null && lim !== undefined ? " / " + lim : " / ∞"}`;
@@ -304,6 +304,50 @@ Content-Type: application/json
       <p class="form-err hidden" role="alert"></p><div class="row between"><div class="row gap-s">${S.memberships.length > 1 || true ? `<button type="button" class="btn sec" data-act="newCompany">＋ ${tt("createCompany")}</button>` : ""}</div><button class="btn" type="submit">${tt("save")}</button></div></form>`;
   return `<div class="page-head"><h1>${tt("nav_settings")}</h1></div><div class="settings-layout"><nav class="settings-nav">${visible.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="${ER.href("settings/" + k)}">${esc(l)}</a>`).join("")}</nav><section>${body}</section></div>`;
 }
+// e-mail alerts (Resend) and automatic customer WhatsApp reminders (Cloud API templates)
+const AUTO_WA = ["return_reminder", "overdue_notice", "payment_reminder"];
+const WA_PARAMS = { return_reminder: "{{1}} customer, {{2}} car, {{3}} return date", overdue_notice: "{{1}} customer, {{2}} car, {{3}} return date", payment_reminder: "{{1}} customer, {{2}} balance, {{3}} contract no." };
+function deliveryBlocks(integrations, can) {
+  const em = integrations.find((x) => x.provider === "email_resend"), wa = integrations.find((x) => x.provider === "whatsapp_cloud");
+  const auto = ER.settings().auto_whatsapp || {};
+  const { data: log } = ER.useAsync("deliveries", async () => ER.check(await sb.from("notification_deliveries").select("id, channel, audience, recipient, template_key, status, error, created_at, sent_at")
+    .eq("company_id", S.company.id).order("created_at", { ascending: false }).limit(50)));
+  return `<form class="form card" id="setEmail"><h3>${tt("emailAlerts")}</h3><p class="muted small">${tt("emailAlertsHint")}</p>
+    <p>${tt("status")}: ${em && em.configured ? ER.badge("ok", t("configured")) : ER.badge("cancelled", t("notConfigured"))}</p>
+    <fieldset ${can ? "" : "disabled"}><div class="grid2">${ER.field(t("emailFrom"), `<input name="from" maxlength="200" dir="ltr" required placeholder="Easy Rental <alerts@your-domain.com>" value="${esc(em && em.config.from || "")}">`, { req: true })}
+      ${ER.field(t("resendApiKey"), `<input name="key" type="password" autocomplete="off" dir="ltr" placeholder="${em && em.configured ? "••••••••" : "re_…"}">`, { hint: t("secretWriteOnly") })}</div></fieldset>
+    ${can ? `<div class="row end">${em ? `<button type="button" class="btn danger-ghost" data-act="removeIntegration" data-p="email_resend">${tt("remove")}</button>` : ""}<button class="btn" type="submit">${tt("save")}</button></div>` : ""}</form>
+  <form class="form card" id="setAutoWa"><h3>${tt("autoWhatsapp")}</h3><p class="muted small">${tt("autoWhatsappHint")}</p>
+    ${wa && wa.configured ? "" : `<div class="banner">${tt("autoWhatsappNeedsApi")}</div>`}
+    <fieldset ${can && wa && wa.configured ? "" : "disabled"}>${AUTO_WA.map((k) => { const c = auto[k] || {};
+      return `<div class="grid3"><label class="check"><input type="checkbox" name="${k}_on" ${c.enabled ? "checked" : ""}> ${tt("msg_" + k)}</label>
+        ${ER.field(t("metaTemplateName"), `<input name="${k}_tpl" maxlength="100" dir="ltr" value="${esc(c.template || "")}" placeholder="${k}">`, { hint: WA_PARAMS[k] })}
+        ${ER.field(t("templateLanguage"), `<input name="${k}_lang" maxlength="10" dir="ltr" value="${esc(c.lang_ar || "ar")}">`)}</div>`; }).join("")}</fieldset>
+    ${can ? `<p class="form-err hidden" role="alert"></p><div class="row end"><button class="btn" type="submit">${tt("save")}</button></div>` : ""}</form>
+  <div class="card"><h3>${tt("deliveryLog")}</h3>${log && !log.__error ? ER.table("deliveries", { rows: log, empty: t("nothing"), defaultSort: ["created_at", -1],
+    cols: [{ key: "created_at", label: t("date"), render: (x) => ER.fmtDateTime(x.created_at) },
+      { key: "channel", label: t("channels"), render: (x) => esc(x.channel === "email" ? t("emailChannel") : "WhatsApp") },
+      { key: "recipient", label: t("recipient"), render: (x) => `<span dir="ltr">${esc(x.recipient)}</span>` },
+      { key: "template_key", label: t("type"), render: (x) => (x.template_key ? tt("msg_" + x.template_key) : tt("alert")) },
+      { key: "status", label: t("status"), render: (x) => `${ER.badge(x.status === "sent" ? "ok" : x.status === "pending" ? "new" : "expired", t("ds_" + x.status))}${x.error ? `<div class="muted small">${esc(x.error)}</div>` : ""}` }] }) : ER.loading()}</div>`;
+}
+Object.assign(ER.forms, {
+  setEmail: async (f) => {
+    const from = f.from.value.trim();
+    if (!/^[^<>]*<?[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>?$/.test(from)) throw new Error(t("invalidEmail"));
+    ER.check(await sb.rpc("set_integration", { p_company: S.company.id, p_provider: "email_resend", p_config: { from }, p_secret: f.key.value.trim() || null }));
+    ER.invalidate("integrations"); ER.toast(t("saved"), "ok"); ER.render();
+  },
+  setAutoWa: async (f) => {
+    const auto = {};
+    for (const k of AUTO_WA) {
+      const on = f.elements[k + "_on"].checked, tpl = f.elements[k + "_tpl"].value.trim();
+      if (on && !/^[a-z0-9_]{1,100}$/.test(tpl)) throw new Error(t("templateNameInvalid") + ": " + t("msg_" + k));
+      auto[k] = { enabled: on, template: tpl, lang_ar: f.elements[k + "_lang"].value.trim() || "ar", lang_en: "en" };
+    }
+    await saveSettings({ auto_whatsapp: auto });
+  },
+});
 function geofencesBlock(can) {
   const { data } = ER.useAsync("geofences", async () => ER.check(await sb.from("geofences").select("*").eq("company_id", S.company.id).order("name")));
   const rows = data && !data.__error ? data : [];

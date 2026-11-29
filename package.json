@@ -3,7 +3,7 @@
   "private": true,
   "description": "Easy Rental — multi-tenant car rental management (static PWA on Supabase)",
   "scripts": {
-    "test": "node --test tests/unit/*.test.js",
+    "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e/smoke.js",
     "serve": "python3 -m http.server 8080"
   }

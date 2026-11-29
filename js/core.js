@@ -194,6 +194,9 @@ ER.loadCompanyData = async () => {
   const res = await Promise.all(keys.map((k) => q[k] || Promise.resolve({ data: [] })));
   keys.forEach((k, i) => { if (res[i].error) throw res[i].error; S[k] = res[i].data || []; });
   S.customersTruncated = S.customers.length >= ER.CUSTOMER_PAGE;
+  // optional server features: shown only once their migration is applied (see supabase/pending/)
+  const cap = await sb.from("notification_deliveries").select("id", { count: "exact", head: true }).eq("company_id", cid).limit(1);
+  S.capabilities = { delivery: !cap.error };
   // open bookings + rentals returned in the last 60 days (older history is queried on demand)
   S.open = S.open.filter((r) => r.status !== "cancelled");
 };

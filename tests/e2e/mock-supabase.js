@@ -164,8 +164,11 @@ const rpc = {
   accept_invitation: () => CO,
   set_car_status: ({ p_car, p_status }) => { db.cars.find((c) => c.id === p_car).status = p_status; return null; },
   set_display_name: ({ p_name }) => { db.memberships[0].display_name = p_name; return null; },
-  get_integrations: () => [],
-  set_integration: () => null, remove_integration: () => null, rotate_gps_token: () => "tok123",
+  get_integrations: () => (db.__integrations || []).map((x) => ({ provider: x.provider, config: x.config, configured: !!x.secret, updated_at: now() })),
+  set_integration: ({ p_provider, p_config, p_secret }) => {
+    db.__integrations = (db.__integrations || []).filter((x) => x.provider !== p_provider).concat([{ provider: p_provider, config: p_config, secret: p_secret }]); return null; },
+  remove_integration: ({ p_provider }) => { db.__integrations = (db.__integrations || []).filter((x) => x.provider !== p_provider); return null; },
+  rotate_gps_token: () => "tok123",
   admin_companies: () => db.companies.map((c) => ({ ...c, vehicles: db.cars.length, users: 1, branches: 2, rentals: db.rentals.length })),
   admin_set_plan: () => null,
   customer_stats: () => db.customers.map((c) => { const rs = db.rentals.filter((r) => r.customer_id === c.id);

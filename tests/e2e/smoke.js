@@ -208,6 +208,25 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   d = await db();
   ok(d.companies[0].settings.grace_minutes === 45 && d.companies[0].settings.exchange_rates.LBP === 89500, "settings saved without losing other keys");
 
+  // ---- optional e-mail / auto-WhatsApp features: hidden until the server migration exists, then usable
+  console.log("pending server features");
+  await go("settings/integrations");
+  ok(!(await page.locator("#setEmail").count()), "e-mail settings hidden without the delivery migration");
+  await page.evaluate(async () => { window.__db.notification_deliveries = []; await window.ER.reload(); });
+  await go("settings/integrations"); await page.waitForTimeout(300);
+  ok(await page.locator("#setEmail").count() === 1, "e-mail settings shown once the delivery table exists");
+  await page.fill("#setWhatsapp [name=phone_number_id]", "1234567"); await page.fill("#setWhatsapp [name=token]", "EAAB"); await submit("#setWhatsapp");
+  await page.fill("#setEmail [name=from]", "Test <alerts@test.com>"); await page.fill("#setEmail [name=key]", "re_123"); await submit("#setEmail");
+  await page.check("#setAutoWa [name=return_reminder_on]"); await page.fill("#setAutoWa [name=return_reminder_tpl]", "return_reminder_ar"); await submit("#setAutoWa");
+  d = await db();
+  ok(d.__integrations.some((x) => x.provider === "email_resend" && x.config.from === "Test <alerts@test.com>"), "e-mail provider saved (secret write-only RPC)");
+  ok(d.companies[0].settings.auto_whatsapp.return_reminder.enabled && d.companies[0].settings.auto_whatsapp.return_reminder.template === "return_reminder_ar", "auto WhatsApp reminder settings saved");
+  ok(d.companies[0].settings.whatsapp_api === true, "WhatsApp API flag set");
+  await page.click("button[data-act=notifPrefs]").catch(async () => { await go("notifications"); await page.click("button[data-act=notifPrefs]"); });
+  await page.waitForSelector("#notifPrefsForm"); await page.check("#notifPrefsForm [name=email]"); await submit("#notifPrefsForm");
+  d = await db();
+  ok(d.notification_prefs.some((p) => p.email_enabled), "user enabled e-mail alerts");
+
   // ---- every route renders in both languages without errors
   console.log("routes: ar + en");
   const routes = ["dashboard", "calendar?view=day", "calendar?view=month", "rentals", "rentals?status=all", "bookings", "customers", "vehicles", "maintenance/due", "maintenance/records", "maintenance/categories",
