@@ -475,8 +475,22 @@ ER.actions.receipt = async (el) => {
       [t("paymentMethod"), tt("pm_" + p.method)], ...(r ? [[t("contract"), "#" + esc(r.contract_no)], [t("customer"), esc(r.customer_name)], [t("balance"), ER.money(ER.balance(r))]] : []),
       ...(p.reference ? [[t("reference"), esc(p.reference)]] : []), ...(p.voided_at ? [[t("status"), `<b>${tt("voided")}</b> — ${esc(p.void_reason)}`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>
     <div class="sig"><div>${tt("receivedBy")}<br><br>${esc(ER.memberName(p.created_by))}</div></div></div>
-    <div class="row mt-s"><button class="btn" data-act="printEl" data-el="receiptDoc">🖨 ${tt("print")}</button>
+    <div class="row mt-s"><button class="btn" data-act="printEl" data-el="receiptDoc">🖨 ${tt("print")}</button><button class="btn sec" data-act="receiptPdf" data-id="${esc(p.id)}">📄 PDF</button>
     ${r && r.customer_phone ? `<button class="btn sec" data-act="sendMsg" data-key="payment_receipt" data-id="${esc(r.id)}" data-amount="${esc(ER.moneyText(p.amount, p.currency))}" data-receipt="${esc(p.receipt_no)}">💬 WhatsApp</button>` : ""}</div>`);
+};
+// receipt as a text PDF (same content as the printed receipt)
+ER.actions.receiptPdf = async (el) => {
+  const p = ER.check(await sb.from("payments").select("*").eq("id", el.dataset.id).single());
+  const r = p.rental_id ? ER.check(await sb.from("rentals").select("*").eq("id", p.rental_id).single()) : null;
+  const co = S.company, iso = (x) => "\u2066" + x + "\u2069";
+  await ER.textPdf({ lang: S.lang, title: `${t("receipt")} #${p.receipt_no} — ${co.name}`, author: co.name, footer: `${co.name} · ${t("receipt")} #${p.receipt_no}`, pageLabel: t("pdfPage"),
+    images: { logo: co.logo_path ? ER.publicUrl(co.logo_path) : null },
+    blocks: [{ t: "header", logo: "logo", start: [{ text: co.name, size: 15, bold: true }, { text: [co.address, co.phone && iso(co.phone)].filter(Boolean).join(" · "), muted: true }],
+      end: [{ text: t("receipt"), bold: true, size: 12 }, { text: iso("#" + p.receipt_no), bold: true, size: 14 }, { text: iso(ER.fmtDateTimeText(p.paid_at)), muted: true }] },
+    { t: "kv", rows: [[t("type"), t("pk_" + p.kind)], [t("amount"), iso(ER.moneyText(p.amount, p.currency)) + (p.currency !== ER.baseCur() ? ` (= ${iso(ER.moneyText(p.amount_base))})` : ""), { bold: true }],
+      [t("paymentMethod"), t("pm_" + p.method)], ...(r ? [[t("contract"), iso("#" + r.contract_no)], [t("customer"), r.customer_name || ""], [t("balance"), iso(ER.moneyText(ER.balance(r)))]] : []),
+      ...(p.reference ? [[t("reference"), p.reference]] : []), ...(p.voided_at ? [[t("status"), `${t("voided")} — ${p.void_reason || ""}`]] : [])] },
+    { t: "sigs", items: [{ label: t("receivedBy"), name: ER.memberName(p.created_by) }] }] }, `receipt-${p.receipt_no}.pdf`, el);
 };
 ER.actions.printEl = (el) => { ER.$("#printArea").innerHTML = ER.$("#" + el.dataset.el).outerHTML; window.print(); };
 

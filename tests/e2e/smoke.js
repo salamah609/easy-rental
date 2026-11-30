@@ -4,7 +4,7 @@ const http = require("http"), fs = require("fs"), path = require("path");
 const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, "../.."), MOCK = path.join(__dirname, "mock-supabase.js");
 const SHOTS = process.argv[2];
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".ttf": "font/ttf" };
 
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split("?")[0]); if (p === "/") p = "/index.html";
@@ -176,6 +176,36 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await submit("#ctSignForm");
   d = await db();
   ok(/^data:image\/png/.test(d.rental_contracts[0].customer_signature || ""), "customer signature captured");
+
+  // ---- text PDF: the downloaded contract holds real, searchable text (Arabic UI → Arabic contract)
+  console.log("text pdf");
+  await page.evaluate(() => { window.ER.saveBlob = async (b, name) => { const a = new Uint8Array(await b.arrayBuffer()); let s = ""; for (const x of a) s += String.fromCharCode(x); window.__pdf = { name, b64: btoa(s) }; }; });
+  await go(`rentals/${rid}/contract`); await page.click("button[data-act=ctPdf]");
+  await page.waitForFunction(() => window.__pdf, null, { timeout: 20000 }).catch(() => {});
+  const pdfOut = await page.evaluate(() => window.__pdf);
+  const pdfText = async (b64) => {
+    const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(Buffer.from(b64, "base64")), verbosity: 0 }).promise;
+    let out = ""; for (let i = 1; i <= doc.numPages; i++) out += (await (await doc.getPage(i)).getTextContent()).items.map((x) => x.str).join(" ") + "\n";
+    return out;
+  };
+  const ctText = pdfOut ? await pdfText(pdfOut.b64) : "";
+  if (process.env.PDF_DUMP && pdfOut) fs.writeFileSync(process.env.PDF_DUMP, Buffer.from(pdfOut.b64, "base64")); // for visual review
+  const ct = d.rental_contracts[0];
+  ok(pdfOut && pdfOut.name === "contract-1-v1.pdf", "contract PDF downloaded");
+  ok(ctText.includes(ct.snapshot.customer.name) && ctText.includes("عقد") && ctText.includes(ct.snapshot.car.plate), "contract PDF text is searchable (customer, plate, Arabic title)");
+  await page.selectOption("#ctLang", "en"); await page.click("button[data-act=genContract]"); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__pdf = null; }); await page.click("button[data-act=ctPdf] >> nth=0");
+  await page.waitForFunction(() => window.__pdf, null, { timeout: 20000 }).catch(() => {});
+  const en = await page.evaluate(() => window.__pdf);
+  const enText = en ? await pdfText(en.b64) : "";
+  ok(en && en.name === "contract-1-v2.pdf" && enText.includes("Vehicle rental agreement") && enText.includes(ct.snapshot.customer.name), "English contract PDF with searchable text");
+  await go(`rentals/${rid}/payments`); await page.click("button[data-act=receipt]"); await page.waitForSelector("button[data-act=receiptPdf]");
+  await page.evaluate(() => { window.__pdf = null; }); await page.click("button[data-act=receiptPdf]");
+  await page.waitForFunction(() => window.__pdf, null, { timeout: 20000 }).catch(() => {});
+  const rc = await page.evaluate(() => window.__pdf);
+  ok(rc && /^receipt-\d+\.pdf$/.test(rc.name) && /إيصال|Receipt/.test(await pdfText(rc.b64)), "receipt PDF downloaded with text");
+  await page.keyboard.press("Escape");
 
   // ---- maintenance record, expense, customer, team, settings
   console.log("workflow: maintenance/finance/settings");

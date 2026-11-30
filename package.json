@@ -1,7 +1,7 @@
 {
   "name": "easy-rental",
   "private": true,
-  "description": "Easy Rental \u2014 multi-tenant car rental management (static PWA on Supabase)",
+  "description": "Easy Rental — multi-tenant car rental management (static PWA on Supabase)",
   "scripts": {
     "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e/smoke.js",
@@ -10,6 +10,7 @@
     "test:a11y": "node tests/e2e/a11y.js"
   },
   "devDependencies": {
-    "axe-core": "^4.10.2"
+    "axe-core": "^4.10.2",
+    "pdfjs-dist": "^3.11.174"
   }
 }

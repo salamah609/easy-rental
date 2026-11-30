@@ -153,6 +153,41 @@ ER.pdf = async (html, filename, btn) => {
   } finally { holder.remove(); if (btn) { btn.disabled = false; btn.innerHTML = old; } }
 };
 
+// ---------------------------------------------------------------- text PDF (pdf-lib + fontkit + Cairo font, loaded on demand)
+const loadScript = (src) => new Promise((res, rej) => { const el = document.createElement("script"); el.src = src; el.onload = res; el.onerror = () => rej(new Error(t("error"))); document.head.appendChild(el); });
+let textPdfEnv;
+ER.loadTextPdf = () => textPdfEnv || (textPdfEnv = (async () => {
+  if (!window.PDFLib) await loadScript("vendor/pdf-lib.min.js");
+  if (!window.fontkit) await loadScript("vendor/fontkit.umd.min.js");
+  if (!window.TextPdf) await loadScript("js/textpdf.js");
+  const font = async (f) => { const r = await fetch("vendor/fonts/" + f); if (!r.ok) throw new Error(t("error")); return new Uint8Array(await r.arrayBuffer()); };
+  const [regular, bold] = await Promise.all([font("Cairo-Regular.ttf"), font("Cairo-Bold.ttf")]);
+  return { PDFLib: window.PDFLib, fontkit: window.fontkit, fonts: { regular, bold } };
+})().catch((e) => { textPdfEnv = null; throw e; }));
+// PNG / JPEG bytes from a data URL or a URL (other formats and failures are skipped: the document still renders)
+async function imageBytes(src) {
+  try {
+    let bytes;
+    if (src.startsWith("data:")) bytes = Uint8Array.from(atob(src.slice(src.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    else { const r = await fetch(src); if (!r.ok) return null; bytes = new Uint8Array(await r.arrayBuffer()); }
+    const type = bytes[0] === 0x89 && bytes[1] === 0x50 ? "png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? "jpg" : null;
+    return type ? { bytes, type } : null;
+  } catch (e) { return null; }
+}
+ER.saveBlob = (blob, filename) => { // replaced in tests
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+ER.textPdf = async (model, filename, btn) => {
+  const old = btn ? btn.innerHTML : ""; if (btn) { btn.disabled = true; btn.textContent = "…"; }
+  try {
+    const env = await ER.loadTextPdf(), images = {};
+    await Promise.all(Object.entries(model.images || {}).map(async ([k, src]) => { const im = src && (await imageBytes(src)); if (im) images[k] = im; }));
+    const bytes = await window.TextPdf.render(model, { ...env, images });
+    ER.saveBlob(new Blob([bytes], { type: "application/pdf" }), filename);
+  } finally { if (btn) { btn.disabled = false; btn.innerHTML = old; } }
+};
+
 // ---------------------------------------------------------------- contracts
 const tl = (lang, k, vars) => { let s = (window.I18N[lang] && window.I18N[lang][k]) ?? window.I18N.en[k] ?? k; if (vars) s = s.replace(/\{(\w+)\}/g, (m, x) => vars[x] ?? m); return s; };
 
@@ -217,6 +252,48 @@ function contractHtml(v) {
   </div>`;
 }
 
+// Same content as contractHtml, as a model for the text PDF engine (js/textpdf.js): selectable, searchable text.
+const iso = (x) => "\u2066" + x + "\u2069"; // keep numbers, phones, plates and amounts left-to-right
+function contractModel(v) {
+  const s = v.snapshot, L = v.language, R = s.rental, C = s.customer, V = s.car, Co = s.company, T = (k) => tl(L, k);
+  const m = (n) => iso(`${s.currency} ${ER.fmtNum(n)}`), d = (x) => (x ? iso(ER.fmtDate(x)) : "—"), dt = (x) => (x ? iso(ER.fmtDateTimeText(x)) : "—");
+  const has = (x) => x !== null && x !== undefined && x !== "";
+  const days = calc.duration(R.pickup_at, R.return_due_at, num(ER.settings().grace_minutes ?? 60)).days;
+  const terms = [["payment", "termsPayment"], ["mileage", "termsMileage"], ["fuel", "termsFuel"], ["damage", "termsDamage"], ["late", "termsLate"], ["additional", "termsAdditional"]].filter(([k]) => s.terms[k]);
+  return {
+    lang: L, title: `${T("rentalAgreement")} #${R.contract_no} — ${Co.name}`, author: Co.name, subject: `${T("rentalAgreement")} #${R.contract_no}`,
+    footer: `${Co.name} · ${T("rentalAgreement")} #${R.contract_no} · ${T("version")} ${v.version || ""}`, pageLabel: tl(L, "pdfPage"),
+    images: { logo: Co.logo_url, sigCust: v.customer_signature, sigCo: v.company_signature },
+    blocks: [
+      { t: "header", logo: "logo", start: [{ text: Co.name, size: 15, bold: true }, { text: [Co.address, Co.phone && iso(Co.phone), Co.email && iso(Co.email)].filter(Boolean).join(" · "), muted: true },
+        ...(Co.tax_id ? [{ text: `${T("taxId")}: ${iso(Co.tax_id)}`, muted: true }] : [])],
+        end: [{ text: T("rentalAgreement"), bold: true, size: 12 }, { text: iso("#" + R.contract_no), bold: true, size: 14 }, { text: `${T("version")} ${v.version || ""} · ${d(s.generated_at)}`, muted: true }] },
+      { t: "h", text: T("customer") },
+      { t: "kv", rows: [[T("customerName"), C.name || ""], [T("phone"), iso(C.phone || "")], ...(C.email ? [[T("email"), iso(C.email)]] : []), [T("idNumber"), C.id_number || ""],
+        [T("license"), (C.license || "") + (C.license_expiry ? ` (${T("expires")} ${d(C.license_expiry)})` : "")],
+        ...(C.nationality ? [[T("nationality"), C.nationality]] : []), ...(C.address ? [[T("address"), C.address]] : [])] },
+      { t: "h", text: T("vehicle") },
+      { t: "kv", rows: [[T("vehicle"), [V.name, V.year, V.color].filter(Boolean).join(" · ")], [T("plate"), iso(V.plate || "")], ...(V.vin ? [[T("vin"), iso(V.vin)]] : []),
+        [T("outKm"), has(R.out_km) ? iso(ER.fmtNum(R.out_km)) : "—"], [T("outFuel"), has(R.out_fuel) ? iso(R.out_fuel + "/8") : "—"],
+        [T("outDamages"), ER.damagesToText(R.out_damages) || "—"],
+        ...s.insurance.map((i) => [T("ins" + i.kind), `${d(i.start)} – ${d(i.end)}${i.insurer ? " · " + i.insurer : ""}${i.policy_no ? " · " + iso(i.policy_no) : ""}`])] },
+      { t: "h", text: T("rentalDetails") },
+      { t: "kv", rows: [[T("pickup"), dt(R.pickup_at) + (R.pickup_location ? " · " + R.pickup_location : "")], [T("return"), dt(R.return_due_at) + (R.return_location ? " · " + R.return_location : "")],
+        [T("duration"), `${days} ${T("days")}`], [T("pricingMode"), T("pmode_" + R.pricing_mode) + (R.unit_rate ? " · " + m(R.unit_rate) : "")],
+        [T("rentalAmount"), m(R.rental_amount)], ...(num(R.discount) ? [[T("discount"), iso(`- ${s.currency} ${ER.fmtNum(R.discount)}`)]] : []),
+        ...(R.charges || []).map((c) => [c.label || "", m(c.amount)]),
+        ...(num(R.extra_km_charge) ? [[T("extraKm"), m(R.extra_km_charge)]] : []), ...(num(R.late_fee) ? [[T("lateFee"), m(R.late_fee)]] : []),
+        [T("total"), m(R.total), { bold: true }], [T("paid"), m(R.paid)], [T("deposit"), has(R.deposit) ? m(R.deposit) : "—"],
+        [T("kmPerDay"), R.km_per_day ? iso(String(R.km_per_day)) : T("unlimited")], [T("extraKmRate"), has(R.extra_km_rate) ? m(R.extra_km_rate) : "—"]] },
+      ...(terms.length ? [{ t: "h", text: T("termsTitle") }, ...terms.flatMap(([k, lbl]) => [{ t: "sub", text: T(lbl) }, { t: "p", text: s.terms[k] }])] : []),
+      { t: "keep", h: 175 }, { t: "gap", h: 6 }, { t: "p", text: T("agreeLine"), bold: true },
+      { t: "sigs", items: [{ label: `${T("customer")} — ${T("signature")}`, image: "sigCust", name: C.name, sub: v.signed_at ? dt(v.signed_at) : "" },
+        { label: `${T("companyRep")} — ${T("signature")}`, image: "sigCo", name: Co.name }] },
+    ],
+  };
+}
+ER.contractModel = contractModel;
+
 ER.contractPanel = (r) => {
   const key = "contracts:" + r.id;
   const { data, loading } = ER.useAsync(key, async () => ER.check(await sb.from("rental_contracts").select("*").eq("rental_id", r.id).order("version", { ascending: false })));
@@ -247,7 +324,11 @@ ER.actions.genContract = async (el) => {
   ER.toast(t("contractGenerated"), "ok"); ER.invalidate("contracts:" + r.id); ER.render();
 };
 const getVersion = async (id) => ER.check(await sb.from("rental_contracts").select("*").eq("id", id).single());
-ER.actions.ctPdf = async (el) => { const v = await getVersion(el.dataset.id); await ER.pdf(contractHtml(v), `contract-${v.snapshot.rental.contract_no}-v${v.version}.pdf`, el); };
+ER.actions.ctPdf = async (el) => {
+  const v = await getVersion(el.dataset.id), name = `contract-${v.snapshot.rental.contract_no}-v${v.version}.pdf`;
+  try { await ER.textPdf(contractModel(v), name, el); }
+  catch (e) { console.warn("text PDF unavailable, using the image PDF", e); await ER.pdf(contractHtml(v), name, el); }
+};
 ER.actions.ctPrint = async (el) => { const v = await getVersion(el.dataset.id); ER.$("#printArea").innerHTML = contractHtml(v); window.print(); };
 ER.actions.ctSign = async (el) => {
   const v = await getVersion(el.dataset.id);

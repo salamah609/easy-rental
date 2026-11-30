@@ -330,6 +330,7 @@ const D = {
   subscriptionNote: ["To upgrade or renew, contact us. Online payment will be added soon.", "للترقية أو التجديد تواصل معنا. سيُضاف الدفع أونلاين قريباً."],
   // platform admin
   adminHint: ["Platform overview: companies, plans and usage only. Tenant data stays private.", "نظرة على المنصة: الشركات والخطط والاستخدام فقط. بيانات الشركات تبقى خاصة."], created: ["Created", "أُنشئت"], dates: ["Dates", "التواريخ"], emptyNoExpiry: ["Empty = no end date", "فارغ = بدون تاريخ نهاية"],
+  pdfPage: ["Page {n} of {total}", "صفحة {n} من {total}"],
   // subscription billing (round 4)
   companies: ["Companies", "الشركات"], invoices: ["Invoices", "الفواتير"], plansPricing: ["Plans & pricing", "الباقات والأسعار"], platformSettings: ["Platform settings", "إعدادات المنصة"],
   priceOnRequest: ["Price on request", "السعر عند الطلب"], perMonth: ["month", "شهر"], perYear: ["year", "سنة"], billingEmail: ["Billing email", "بريد الفواتير"],
