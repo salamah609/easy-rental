@@ -5,7 +5,8 @@
 # Usage: tests/db/local/run.sh [--pending] [--keep]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-PGBIN=/usr/lib/postgresql/16/bin
+PGBIN="${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}"   # newest installed server
+[ -x "$PGBIN/initdb" ] || { echo "PostgreSQL server binaries not found (install postgresql)"; exit 1; }
 WORK="${PGWORK:-/tmp/er-localdb}"
 PORT="${PGPORT_LOCAL:-54329}"
 PENDING=0; KEEP=0
