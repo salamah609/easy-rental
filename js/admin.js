@@ -301,7 +301,8 @@ Content-Type: application/json
       ...(c.plan === "trial" ? [[t("trialEnds"), ER.fmtDate(c.trial_ends_at)]] : []), ...(c.subscription_ends_at ? [[t("renewsOn"), ER.fmtDate(c.subscription_ends_at)]] : []),
       [t("nav_vehicles"), use(S.cars.filter((x) => x.status !== "sold").length, p.max_vehicles)], [t("members"), use(S.members.length, p.max_users)], [t("nav_branches"), use(S.branches.length, p.max_branches)],
       [t("features"), (p.features || []).map((f) => tt("feat_" + f)).join(" · ") || "—"]])}
-      <p class="muted small">${tt("subscriptionNote")}</p></div>`;
+      ${S.capabilities && S.capabilities.billing ? "" : `<p class="muted small">${tt("subscriptionNote")}</p>`}</div>
+      ${S.capabilities && S.capabilities.billing && ER.billingSection ? ER.billingSection() : ""}`;
   } else body = `<form class="form card" id="setAccount"><div class="grid2">${ER.field(t("yourName"), `<input name="display_name" maxlength="80" value="${v(S.membership.display_name)}">`)}
       ${ER.field(t("email"), `<input readonly dir="ltr" value="${v(S.user.email)}">`)}${ER.field(t("newPassword"), `<input name="password" type="password" minlength="8" autocomplete="new-password" dir="ltr">`, { hint: t("passwordHint") })}
       ${ER.field(t("theme"), ER.select("theme", [["system", t("themeSystem")], ["light", t("themeLight")], ["dark", t("themeDark")]], ER.lsGet("er_theme") || "system", 'data-change="theme"'))}</div>
@@ -434,15 +435,18 @@ Object.assign(ER.actions, {
 });
 
 // ---------------------------------------------------------------- platform admin (super admin): companies + plans only, no tenant data
-function viewAdmin() {
+function viewAdmin(route) {
   if (!S.isPlatformAdmin) return ER.empty(t("noPermission"));
+  const atab = (route && route.id) || "companies";
+  const atabs = S.capabilities && S.capabilities.billing ? ER.tabsBar([["companies", t("companies")], ["invoices", t("invoices")], ["plans", t("plansPricing")], ["platform", t("platformSettings")]], atab, "admin") : "";
+  if (atab !== "companies" && ER.adminBillingView) return `<div class="page-head"><h1>${tt("nav_admin")}</h1></div>${atabs}<section class="tab-body">${ER.adminBillingView(atab)}</section>`;
   const { data, loading } = ER.useAsync("adminCos", async () => {
     const [cos, plans] = await Promise.all([sb.rpc("admin_companies"), sb.from("plans").select("*").order("sort")]);
     return { cos: ER.check(cos), plans: ER.check(plans) };
   });
   if (loading) return ER.loading();
   if (!data || data.__error) return "";
-  return `<div class="page-head"><h1>${tt("nav_admin")}</h1></div><p class="muted">${tt("adminHint")}</p>
+  return `<div class="page-head"><h1>${tt("nav_admin")}</h1></div>${atabs}<p class="muted">${tt("adminHint")}</p>
   ${ER.table("adminCos", { rows: data.cos, search: (c) => c.name, exportName: "companies",
     cols: [{ key: "name", label: t("company"), render: (c) => `<b>${esc(c.name)}</b>` }, { key: "plan", label: t("plan"), render: (c) => ER.select("plan", data.plans.map((p) => [p.id, p.name]), c.plan, `data-change="adminPlan" data-id="${esc(c.id)}" aria-label="${tt("plan")}"`) },
       { key: "trial_ends_at", label: t("trialEnds"), render: (c) => ER.fmtDate(c.trial_ends_at) }, { key: "subscription_ends_at", label: t("renewsOn"), render: (c) => ER.fmtDate(c.subscription_ends_at) },

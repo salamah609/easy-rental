@@ -119,6 +119,7 @@ class Q {
   is(c, v) { this.filters.push((r) => cmp(r[c], "is", v)); return this; }
   in(c, v) { this.filters.push((r) => cmp(r[c], "in", v)); return this; }
   ilike(c, v) { this.filters.push((r) => cmp(r[c], "ilike", v)); return this; }
+  not(c, op, v) { this.filters.push((r) => !cmp(r[c], op, v)); return this; }
   or(expr) { this.filters.push(orPred(expr)); return this; }
   order(c, o = {}) { this.orders.push([c, o.ascending === false ? -1 : 1]); return this; }
   limit(n) { this.lim = n; return this; }
@@ -182,6 +183,28 @@ const rpc = {
   public_company_profile: () => ({ name: "Test Rentals", currency: "$", locale: "ar", phone: "01", branches: [{ id: "b-1", name: "Main" }], min_lead_hours: 2 }),
   public_available_cars: () => db.cars.filter((c) => c.public_listing && c.status !== "sold"),
   public_submit_booking: () => uid(),
+  // subscription billing (only when the test enables db.subscription_invoices)
+  request_subscription: ({ p_company, p_plan, p_cycle }) => {
+    const pl = db.plans.find((x) => x.id === p_plan); const amt = pl && (p_cycle === "yearly" ? pl.price_yearly : pl.price_monthly);
+    if (amt === null || amt === undefined) throw Object.assign(new Error("plan has no price"), { hint: "no_price" });
+    let inv = db.subscription_invoices.find((i) => i.company_id === p_company && i.status === "open" && i.plan_id === p_plan && i.cycle === p_cycle);
+    db.subscription_invoices.filter((i) => i.company_id === p_company && i.status === "open" && i !== inv).forEach((i) => { i.status = "void"; });
+    if (!inv) { inv = { id: uid(), company_id: p_company, invoice_no: db.subscription_invoices.length + 1, plan_id: p_plan, cycle: p_cycle, amount: amt, currency: pl.currency || "USD", status: "open", provider: "manual", created_at: now() }; db.subscription_invoices.push(inv); }
+    return inv.id;
+  },
+  admin_invoices: ({ p_status }) => db.subscription_invoices.filter((i) => !p_status || i.status === p_status).map((i) => ({ ...i, company_name: db.companies.find((c) => c.id === i.company_id).name })),
+  admin_mark_invoice_paid: ({ p_invoice, p_note }) => {
+    const i = db.subscription_invoices.find((x) => x.id === p_invoice); if (i.status !== "open") return null;
+    const co = db.companies.find((c) => c.id === i.company_id);
+    const start = new Date(Math.max(Date.now(), Date.parse(co.subscription_ends_at || 0) || 0, Date.parse(co.trial_ends_at || 0) || 0));
+    const end = new Date(start); if (i.cycle === "yearly") end.setFullYear(end.getFullYear() + 1); else end.setMonth(end.getMonth() + 1);
+    Object.assign(i, { status: "paid", paid_at: now(), paid_note: p_note, period_start: start.toISOString(), period_end: end.toISOString() });
+    Object.assign(co, { plan: i.plan_id, subscription_ends_at: end.toISOString() }); return null;
+  },
+  admin_void_invoice: ({ p_invoice, p_note }) => { Object.assign(db.subscription_invoices.find((x) => x.id === p_invoice), { status: "void", paid_note: p_note }); return null; },
+  admin_update_plan: (a) => { Object.assign(db.plans.find((x) => x.id === a.p_plan), { price_monthly: a.p_price_monthly, price_yearly: a.p_price_yearly, currency: a.p_currency,
+    max_vehicles: a.p_max_vehicles, max_users: a.p_max_users, max_branches: a.p_max_branches, features: a.p_features }); return null; },
+  admin_update_platform_settings: ({ p_card, p_bank, p_support }) => { db.platform_settings[0] = { id: 1, card_payments_enabled: p_card, bank_instructions: p_bank, support_contact: p_support }; return null; },
   set_installment_plan: ({ p_rental, p_rows }) => {
     if (!db.rental_installments) throw new Error("no table");
     const r = db.rentals.find((x) => x.id === p_rental);
@@ -195,7 +218,7 @@ window.supabase = {
     let cb = null;
     return {
       from: (t) => new Q(t),
-      rpc: async (name, args) => { if (!rpc[name]) return err("no rpc " + name); return { data: rpc[name](args || {}), error: null }; },
+      rpc: async (name, args) => { if (!rpc[name]) return err("no rpc " + name); try { return { data: rpc[name](args || {}), error: null }; } catch (e) { return err(e.message, { hint: e.hint }); } },
       auth: {
         getSession: async () => ({ data: { session: localStorage.getItem("mock_logged_out") ? null : { user: USER } } }),
         onAuthStateChange: (f) => { cb = f; return { data: { subscription: { unsubscribe() {} } } }; },
@@ -210,7 +233,9 @@ window.supabase = {
         createSignedUrls: async (ps) => ({ data: ps.map((p) => ({ path: p, signedUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" })), error: null }),
         remove: async () => ({ error: null }),
       }) },
-      functions: { invoke: async () => ({ data: { ok: false, error: "not configured" }, error: null }) },
+      functions: { invoke: async (name, opts) => { (window.__invokes = window.__invokes || []).push({ name, body: opts && opts.body });
+        if (name === "billing") return { data: { url: "https://checkout.stripe.test/session/" + opts.body.invoice_id }, error: null };
+        return { data: { ok: false, error: "not configured" }, error: null }; } },
     };
   },
 };

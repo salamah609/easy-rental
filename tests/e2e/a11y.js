@@ -27,11 +27,15 @@ const server = http.createServer((req, res) => {
     db.customers.push({ id: "cu1", company_id: "c-1", name: "Ali", phone: "70123456", created_at: new Date().toISOString() });
     db.rentals.push({ id: "r1", company_id: "c-1", car_id: "car1", customer_id: "cu1", customer_name: "Ali", contract_no: 1, status: "active", pickup_at: new Date(now - 864e5).toISOString(),
       return_due_at: new Date(now + 864e5).toISOString(), start_date: "2026-01-01", due_date: "2026-01-03", daily_rate: 30, rental_amount: 60, discount: 0, charges: [], extensions: [], paid_total: 20, deposit_held: 0, created_at: new Date().toISOString() });
+    db.rental_installments = [{ id: "i1", company_id: "c-1", rental_id: "r1", seq: 1, due_date: "2026-01-01", amount: 60 }];
+    db.plans.push({ id: "professional", name: "Professional", max_vehicles: 60, max_users: 15, max_branches: 5, features: ["reports"], price_monthly: 49, price_yearly: 490, currency: "USD", sort: 2, is_public: true });
+    db.platform_settings = [{ id: 1, card_payments_enabled: true, bank_instructions: "IBAN", support_contact: "help" }];
+    db.subscription_invoices = [{ id: "inv1", company_id: "c-1", invoice_no: 1, plan_id: "professional", cycle: "monthly", amount: 49, currency: "USD", status: "open", provider: "manual", created_at: new Date().toISOString() }];
     await window.ER.reload();
   });
   const axeSrc = fs.readFileSync(AXE, "utf8");
   const routes = ["dashboard", "calendar", "rentals", "rentals/r1", "rentals/r1/payments", "customers", "customers/cu1", "vehicles", "vehicles/car1", "maintenance", "insurance",
-    "finance/overview", "reports/vehicles", "notifications", "team/roles", "settings/company", "settings/rental"];
+    "finance/overview", "reports/vehicles", "notifications", "team/roles", "settings/company", "settings/rental", "settings/subscription", "finance/installments", "admin/invoices", "admin/plans", "admin/platform"];
   for (const lang of ["ar", "en"]) {
     if (lang === "en") { await page.click("[data-act=lang]"); await page.waitForTimeout(200); }
     for (const rt of routes) {

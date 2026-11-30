@@ -259,6 +259,45 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.selectOption("#setRental [name=revenue_recognition]", "daily"); await submit("#setRental");
   d = await db(); ok(d.companies[0].settings.revenue_recognition === "daily", "revenue recognition saved");
 
+  // ---- subscription billing (needs the round-4 server update)
+  console.log("subscription billing");
+  await go("admin"); ok(!(await page.locator('a[href="#/admin/invoices"]').count()), "billing admin tabs hidden without the server table");
+  await page.evaluate(async () => { const d = window.__db; d.subscription_invoices = []; d.platform_settings = [{ id: 1, card_payments_enabled: false, bank_instructions: "IBAN LB00 TEST", support_contact: "billing@test.local" }];
+    d.plans.push({ id: "basic", name: "Basic", max_vehicles: 15, max_users: 3, max_branches: 1, features: ["reports"], price_monthly: null, price_yearly: null, currency: "USD", sort: 1, is_public: true },
+      { id: "professional", name: "Professional", max_vehicles: 60, max_users: 15, max_branches: 5, features: ["reports", "multi_branch"], price_monthly: null, price_yearly: null, currency: "USD", sort: 2, is_public: true });
+    window.ER.redirect = (u) => { window.__redirect = u; }; await window.ER.reload(); });
+  await go("admin/plans"); await page.waitForSelector("#planEdit-professional");
+  await page.fill("#planEdit-professional [name=pm]", "49"); await page.fill("#planEdit-professional [name=py]", "490");
+  await page.check('#planEdit-professional [name=feat][value="gps"]'); await page.click("#planEdit-professional button[type=submit]"); await page.waitForTimeout(300);
+  d = await db(); const pro = d.plans.find((x) => x.id === "professional");
+  ok(pro.price_monthly === 49 && pro.price_yearly === 490 && pro.features.includes("gps"), "admin edits plan prices and features");
+  await go("settings/subscription"); await page.waitForTimeout(400);
+  ok(await page.locator("button[data-act=choosePlan][data-plan=professional]").count() === 1, "priced plan can be chosen");
+  ok(!(await page.locator("button[data-act=choosePlan][data-plan=basic]").count()), "unpriced plan shows price on request (no button)");
+  await page.click("button[data-act=billCycle][data-v=yearly]"); await page.click("button[data-act=choosePlan][data-plan=professional]"); await page.click("#confirmRoot [data-act=confirmYes]"); await page.waitForTimeout(400);
+  d = await db(); let inv = d.subscription_invoices[0];
+  ok(d.subscription_invoices.length === 1 && inv.amount === 490 && inv.cycle === "yearly" && inv.status === "open", "yearly invoice created");
+  ok(/IBAN LB00 TEST/.test(await mainText()), "bank transfer instructions shown on the open invoice");
+  ok(!(await page.locator("button[data-act=payByCard]").count()), "card button hidden while card payments are disabled");
+  await page.fill("#billingEmailForm [name=billing_email]", "bad"); await page.click("#billingEmailForm button[type=submit]"); await page.waitForTimeout(200);
+  d = await db(); ok(!d.companies[0].billing_email, "invalid billing email rejected");
+  await page.fill("#billingEmailForm [name=billing_email]", "acc@test.local"); await submit("#billingEmailForm");
+  d = await db(); ok(d.companies[0].billing_email === "acc@test.local", "billing email saved");
+  await go("admin/platform"); await page.waitForSelector("#platformForm"); await page.check("#platformForm [name=card]"); await submit("#platformForm");
+  d = await db(); ok(d.platform_settings[0].card_payments_enabled && d.platform_settings[0].bank_instructions === "IBAN LB00 TEST", "platform settings saved");
+  await go("settings/subscription"); await page.waitForSelector("button[data-act=payByCard]"); await page.click("button[data-act=payByCard]"); await page.waitForTimeout(300);
+  const inv1 = await page.evaluate(() => ({ r: window.__redirect, i: (window.__invokes || []).find((x) => x.name === "billing") }));
+  ok(inv1.i && inv1.i.body.invoice_id === inv.id && /^https?:/.test(inv1.i.body.return_url) && inv1.r === "https://checkout.stripe.test/session/" + inv.id, "pay by card calls the billing function and redirects to checkout");
+  await go("admin/invoices"); await page.waitForTimeout(300);
+  ok(/Test Rentals/.test(await mainText()), "admin sees the open invoice");
+  await page.click("button[data-act=invPaid]"); await page.fill("#cfReason", "TRX-1"); await page.click("#confirmRoot [data-act=confirmYes]"); await page.waitForTimeout(400);
+  d = await db(); inv = d.subscription_invoices[0];
+  ok(inv.status === "paid" && inv.paid_note === "TRX-1" && d.companies[0].plan === "professional" && Date.parse(d.companies[0].subscription_ends_at) > Date.now() + 360 * 864e5, "marking paid activates the plan for a year");
+  await go("settings/subscription"); await page.waitForTimeout(300); await noRawKeys("subscription");
+  ok(!(await page.locator("button[data-act=payByCard]").count()), "no open invoice after payment");
+  // put the company back on the trial plan for the rest of the run
+  await page.evaluate(async () => { Object.assign(window.__db.companies[0], { plan: "trial", subscription_ends_at: null }); await window.ER.reload(); });
+
   // ---- optional e-mail / auto-WhatsApp features: hidden until the server migration exists, then usable
   console.log("pending server features");
   await go("settings/integrations");
@@ -298,7 +337,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   // ---- every route renders in both languages without errors
   console.log("routes: ar + en");
   const routes = ["dashboard", "calendar?view=day", "calendar?view=month", "rentals", "rentals?status=all", "bookings", "customers", "vehicles", "maintenance/due", "maintenance/records", "maintenance/categories",
-    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "finance/installments", "finance/credits", "reports/vehicles", "reports/utilization",
+    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "finance/installments", "finance/credits", "admin", "admin/invoices", "admin/plans", "admin/platform", "settings/subscription", "reports/vehicles", "reports/utilization",
     "reports/depreciation", "reports/customers", "reports/branches", "notifications", "team/members", "team/roles", "team/audit", "branches",
     ...["company", "regional", "rental", "reminders", "contracts", "messages", "booking", "integrations", "subscription", "account"].map((s) => "settings/" + s), "admin"];
   for (const lang of ["ar", "en"]) {

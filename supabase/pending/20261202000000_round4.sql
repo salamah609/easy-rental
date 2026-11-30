@@ -223,3 +223,193 @@ begin
     ) av
    order by 18 desc;
 end $$;
+
+-- =====================================================================================================
+-- PHASE 2 — Subscriptions: plan prices, invoices, manual and card (Stripe) payments, platform settings
+-- =====================================================================================================
+alter table public.plans
+  add column if not exists price_yearly numeric(10,2),
+  add column if not exists currency text not null default 'USD';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'plans_prices_check') then
+    alter table public.plans add constraint plans_prices_check check (coalesce(price_monthly, 0) >= 0 and coalesce(price_yearly, 0) >= 0 and currency ~ '^[A-Z]{3}$');
+  end if;
+end $$;
+alter table public.companies add column if not exists billing_email text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'companies_billing_email_len') then
+    alter table public.companies add constraint companies_billing_email_len check (char_length(billing_email) <= 120);
+  end if;
+end $$;
+grant update (billing_email) on public.companies to authenticated;
+
+-- one row of platform-wide settings (bank instructions, whether card checkout is live)
+create table if not exists public.platform_settings (
+  id boolean primary key default true check (id),
+  card_payments_enabled boolean not null default false,
+  bank_instructions text check (char_length(bank_instructions) <= 2000),
+  support_contact text check (char_length(support_contact) <= 200),
+  updated_at timestamptz not null default now()
+);
+insert into public.platform_settings (id) values (true) on conflict do nothing;
+alter table public.platform_settings enable row level security;
+revoke all on public.platform_settings from anon, authenticated;
+grant select on public.platform_settings to authenticated;
+drop policy if exists platform_settings_select on public.platform_settings;
+create policy platform_settings_select on public.platform_settings for select to authenticated using (true);
+
+create table if not exists public.subscription_invoices (
+  id uuid primary key default gen_random_uuid(),
+  invoice_no bigint generated always as identity unique,
+  company_id uuid not null references public.companies(id) on delete cascade,
+  plan_id text not null references public.plans(id),
+  cycle text not null check (cycle in ('monthly', 'yearly')),
+  amount numeric(10,2) not null check (amount >= 0),
+  currency text not null check (currency ~ '^[A-Z]{3}$'),
+  status text not null default 'open' check (status in ('open', 'paid', 'void', 'failed')),
+  provider text not null default 'manual' check (provider in ('manual', 'stripe')),
+  provider_ref text check (char_length(provider_ref) <= 200),
+  checkout_url text check (char_length(checkout_url) <= 2000),
+  period_start timestamptz,
+  period_end timestamptz,
+  paid_at timestamptz,
+  paid_note text check (char_length(paid_note) <= 500),
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists subscription_invoices_company_idx on public.subscription_invoices (company_id, created_at desc);
+create index if not exists subscription_invoices_plan_idx on public.subscription_invoices (plan_id);
+create unique index if not exists subscription_invoices_provider_ref_key on public.subscription_invoices (provider, provider_ref) where provider_ref is not null;
+alter table public.subscription_invoices enable row level security;
+revoke all on public.subscription_invoices from anon, authenticated;
+grant select on public.subscription_invoices to authenticated;
+drop policy if exists subscription_invoices_select on public.subscription_invoices;
+create policy subscription_invoices_select on public.subscription_invoices for select to authenticated
+  using ((select private.is_owner(company_id)) or (select private.has_perm(company_id, 'settings.manage')) or (select private.is_platform_admin()));
+-- written only through the functions below
+
+-- webhook idempotency log (service role only: RLS on, no policies)
+create table if not exists public.billing_events (
+  provider text not null,
+  event_id text not null,
+  type text not null,
+  invoice_id uuid references public.subscription_invoices(id) on delete set null,
+  payload jsonb not null,
+  received_at timestamptz not null default now(),
+  primary key (provider, event_id)
+);
+create index if not exists billing_events_invoice_idx on public.billing_events (invoice_id);
+alter table public.billing_events enable row level security;
+revoke all on public.billing_events from anon, authenticated;
+
+drop trigger if exists audit_subscription_invoices on public.subscription_invoices;
+create trigger audit_subscription_invoices after insert or update or delete on public.subscription_invoices
+  for each row execute function private.audit();
+
+-- Owner requests a plan: returns the open invoice for that plan/cycle (re-used if it already exists).
+create or replace function public.request_subscription(p_company uuid, p_plan text, p_cycle text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare pl public.plans%rowtype; amt numeric; inv uuid;
+begin
+  if not private.is_owner(p_company) then raise exception 'forbidden' using errcode = '42501'; end if;
+  if p_cycle not in ('monthly', 'yearly') then raise exception 'invalid cycle' using errcode = '22023'; end if;
+  select * into pl from public.plans where id = p_plan and is_public and id not in ('trial', 'inactive');
+  if pl.id is null then raise exception 'unknown plan' using errcode = '22023'; end if;
+  amt := case p_cycle when 'monthly' then pl.price_monthly else pl.price_yearly end;
+  if amt is null then raise exception 'this plan has no price for that billing cycle' using errcode = '22023', hint = 'no_price'; end if;
+  select id into inv from public.subscription_invoices
+   where company_id = p_company and plan_id = p_plan and cycle = p_cycle and status = 'open' and amount = amt order by created_at desc limit 1;
+  if inv is null then
+    -- other open invoices are superseded by the new choice
+    update public.subscription_invoices set status = 'void', paid_note = 'superseded' where company_id = p_company and status = 'open';
+    insert into public.subscription_invoices (company_id, plan_id, cycle, amount, currency, created_by)
+    values (p_company, p_plan, p_cycle, amt, pl.currency, (select auth.uid())) returning id into inv;
+  end if;
+  return inv;
+end $$;
+
+-- Applies a payment: plan becomes the invoice's plan, subscription extended by the cycle from the later of now / current end.
+create or replace function private.apply_invoice_payment(p_invoice uuid, p_provider text, p_ref text, p_note text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare inv public.subscription_invoices%rowtype; c public.companies%rowtype; startp timestamptz; endp timestamptz;
+begin
+  select * into inv from public.subscription_invoices where id = p_invoice for update;
+  if inv.id is null then raise exception 'invoice not found' using errcode = 'P0002'; end if;
+  if inv.status = 'paid' then return; end if;   -- idempotent
+  if inv.status = 'void' then raise exception 'invoice is void' using errcode = '23514'; end if;
+  select * into c from public.companies where id = inv.company_id for update;
+  startp := greatest(now(), coalesce(c.subscription_ends_at, now()), case when c.plan = 'trial' then c.trial_ends_at else now() end);
+  endp := startp + case inv.cycle when 'monthly' then interval '1 month' else interval '1 year' end;
+  update public.subscription_invoices set status = 'paid', paid_at = now(), provider = p_provider, provider_ref = coalesce(p_ref, provider_ref),
+         paid_note = p_note, period_start = startp, period_end = endp where id = p_invoice;
+  update public.companies set plan = inv.plan_id, subscription_ends_at = endp where id = inv.company_id;
+end $$;
+
+-- Platform admin: bank transfer / cash received.
+create or replace function public.admin_mark_invoice_paid(p_invoice uuid, p_note text default null) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_platform_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  perform private.apply_invoice_payment(p_invoice, 'manual', null, nullif(btrim(p_note), ''));
+end $$;
+create or replace function public.admin_void_invoice(p_invoice uuid, p_note text default null) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_platform_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  update public.subscription_invoices set status = 'void', paid_note = nullif(btrim(p_note), '') where id = p_invoice and status in ('open', 'failed');
+end $$;
+create or replace function public.admin_update_plan(p_plan text, p_price_monthly numeric, p_price_yearly numeric, p_currency text,
+  p_max_vehicles integer, p_max_users integer, p_max_branches integer, p_features text[]) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_platform_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  if exists (select 1 from unnest(p_features) f where f not in ('reports','online_booking','whatsapp_api','gps','multi_branch')) then
+    raise exception 'unknown feature' using errcode = '22023';
+  end if;
+  update public.plans set price_monthly = p_price_monthly, price_yearly = p_price_yearly, currency = upper(p_currency),
+         max_vehicles = p_max_vehicles, max_users = p_max_users, max_branches = p_max_branches, features = p_features where id = p_plan;
+end $$;
+create or replace function public.admin_update_platform_settings(p_card boolean, p_bank text, p_support text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_platform_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  update public.platform_settings set card_payments_enabled = coalesce(p_card, false), bank_instructions = nullif(btrim(p_bank), ''),
+         support_contact = nullif(btrim(p_support), ''), updated_at = now() where id;
+end $$;
+-- all invoices, for the platform console
+create or replace function public.admin_invoices(p_status text default null) returns table (
+  id uuid, invoice_no bigint, company_id uuid, company_name text, plan_id text, cycle text, amount numeric, currency text, status text,
+  provider text, provider_ref text, period_start timestamptz, period_end timestamptz, paid_at timestamptz, paid_note text, created_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.is_platform_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  return query select i.id, i.invoice_no, i.company_id, c.name, i.plan_id, i.cycle, i.amount, i.currency, i.status, i.provider, i.provider_ref,
+                      i.period_start, i.period_end, i.paid_at, i.paid_note, i.created_at
+    from public.subscription_invoices i join public.companies c on c.id = i.company_id
+   where p_status is null or i.status = p_status order by i.created_at desc limit 2000;
+end $$;
+
+-- Service role only (billing Edge Function): store the checkout session; record a verified webhook payment.
+create or replace function public.billing_set_checkout(p_invoice uuid, p_ref text, p_url text) returns void
+language sql security definer set search_path = '' as $$
+  update public.subscription_invoices set provider = 'stripe', provider_ref = p_ref, checkout_url = p_url where id = p_invoice and status = 'open'
+$$;
+create or replace function public.billing_record_payment(p_provider text, p_event_id text, p_type text, p_invoice uuid, p_ref text, p_payload jsonb) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.billing_events (provider, event_id, type, invoice_id, payload) values (p_provider, p_event_id, p_type, p_invoice, p_payload)
+  on conflict (provider, event_id) do nothing;
+  if not found then return false; end if;   -- duplicate delivery: already processed
+  perform private.apply_invoice_payment(p_invoice, p_provider, p_ref, 'card payment');
+  return true;
+end $$;
+
+revoke execute on function public.request_subscription(uuid, text, text), public.admin_mark_invoice_paid(uuid, text), public.admin_void_invoice(uuid, text),
+  public.admin_update_plan(text, numeric, numeric, text, integer, integer, integer, text[]), public.admin_update_platform_settings(boolean, text, text),
+  public.admin_invoices(text) from public, anon;
+grant execute on function public.request_subscription(uuid, text, text), public.admin_mark_invoice_paid(uuid, text), public.admin_void_invoice(uuid, text),
+  public.admin_update_plan(text, numeric, numeric, text, integer, integer, integer, text[]), public.admin_update_platform_settings(boolean, text, text),
+  public.admin_invoices(text) to authenticated;
+revoke execute on function public.billing_set_checkout(uuid, text, text), public.billing_record_payment(text, text, text, uuid, text, jsonb) from public, anon, authenticated;
+grant execute on function public.billing_set_checkout(uuid, text, text), public.billing_record_payment(text, text, text, uuid, text, jsonb) to service_role;
+revoke execute on function private.apply_invoice_payment(uuid, text, text, text) from public, anon, authenticated;

@@ -330,6 +330,29 @@ const D = {
   subscriptionNote: ["To upgrade or renew, contact us. Online payment will be added soon.", "للترقية أو التجديد تواصل معنا. سيُضاف الدفع أونلاين قريباً."],
   // platform admin
   adminHint: ["Platform overview: companies, plans and usage only. Tenant data stays private.", "نظرة على المنصة: الشركات والخطط والاستخدام فقط. بيانات الشركات تبقى خاصة."], created: ["Created", "أُنشئت"], dates: ["Dates", "التواريخ"], emptyNoExpiry: ["Empty = no end date", "فارغ = بدون تاريخ نهاية"],
+  // subscription billing (round 4)
+  companies: ["Companies", "الشركات"], invoices: ["Invoices", "الفواتير"], plansPricing: ["Plans & pricing", "الباقات والأسعار"], platformSettings: ["Platform settings", "إعدادات المنصة"],
+  priceOnRequest: ["Price on request", "السعر عند الطلب"], perMonth: ["month", "شهر"], perYear: ["year", "سنة"], billingEmail: ["Billing email", "بريد الفواتير"],
+  cycle_monthly: ["Monthly", "شهري"], cycle_yearly: ["Yearly", "سنوي"],
+  invs_open: ["Awaiting payment", "بانتظار الدفع"], invs_paid: ["Paid", "مدفوعة"], invs_void: ["Void", "ملغاة"], invs_failed: ["Failed", "فشلت"],
+  paidOn: ["Paid on", "تاريخ الدفع"], bankTransfer: ["Bank transfer", "تحويل بنكي"], bankReference: ["Please write invoice number #{n} as the transfer reference.", "يرجى كتابة رقم الفاتورة #{n} كمرجع للتحويل."],
+  choosePlan: ["Subscription plans", "باقات الاشتراك"], choosePlanBtn: ["Choose this plan", "اختيار هذه الباقة"], renewPlan: ["Renew", "تجديد"],
+  ownerManagesBilling: ["Only the company owner can change the subscription.", "فقط مالك الشركة يمكنه تغيير الاشتراك."], billingSupport: ["Billing support", "دعم الفواتير"],
+  openInvoice: ["Open invoice", "فاتورة مفتوحة"], payByCard: ["Pay by card", "الدفع بالبطاقة"], noInvoices: ["No invoices yet", "لا توجد فواتير بعد"],
+  activationAfterPayment: ["Your plan is activated automatically as soon as the payment is confirmed.", "تُفعّل باقتك تلقائياً فور تأكيد الدفع."],
+  activationAfterTransfer: ["Your plan is activated once our team confirms your transfer.", "تُفعّل باقتك بعد أن يؤكد فريقنا استلام التحويل."],
+  paymentReceivedActivating: ["Payment received — activating your plan…", "تم استلام الدفع — جارٍ تفعيل باقتك…"], paymentCancelled: ["Payment cancelled", "تم إلغاء الدفع"],
+  confirmPlan: ["Confirm plan", "تأكيد الباقة"], confirmPlanMsg: ["Create an invoice for {plan} ({cycle})?", "إنشاء فاتورة لباقة {plan} ({cycle})؟"],
+  createInvoice: ["Create invoice", "إنشاء فاتورة"], invoiceCreated: ["Invoice created", "تم إنشاء الفاتورة"],
+  markPaid: ["Mark paid", "تأكيد الدفع"], markPaidMsg: ["This activates the plan for the company. Enter the payment reference.", "سيؤدي ذلك إلى تفعيل الباقة للشركة. أدخل مرجع الدفع."],
+  paymentReference: ["Payment reference", "مرجع الدفع"], voidInvoice: ["Void invoice", "إلغاء الفاتورة"],
+  plansHint: ["Leave a price empty to show “price on request”. Limits left empty are unlimited.", "اترك السعر فارغاً لعرض «السعر عند الطلب». الحدود الفارغة تعني غير محدود."],
+  priceMonthly: ["Monthly price", "السعر الشهري"], priceYearly: ["Yearly price", "السعر السنوي"], emptyOnRequest: ["Empty = on request", "فارغ = عند الطلب"],
+  maxVehicles: ["Max vehicles", "أقصى عدد سيارات"], maxUsers: ["Max users", "أقصى عدد مستخدمين"], maxBranches: ["Max branches", "أقصى عدد فروع"],
+  cardPaymentsEnabled: ["Enable card payments (Stripe)", "تفعيل الدفع بالبطاقة (Stripe)"],
+  cardPaymentsHint: ["Requires the billing Edge Function with STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_ORIGINS configured.", "يتطلب نشر دالة billing مع إعداد STRIPE_SECRET_KEY و STRIPE_WEBHOOK_SECRET و APP_ORIGINS."],
+  bankInstructions: ["Bank transfer instructions", "تعليمات التحويل البنكي"], bankInstructionsHint: ["Shown to companies on open invoices.", "تظهر للشركات على الفواتير المفتوحة."],
+  supportContact: ["Support contact", "جهة الدعم"],
 };
 const en = {}, ar = {};
 for (const [k, [e, a]] of Object.entries(D)) { en[k] = e; ar[k] = a; }
