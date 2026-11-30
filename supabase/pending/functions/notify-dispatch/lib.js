@@ -61,14 +61,19 @@ export function fmtDateTime(iso, tz) {
   return String(iso).length <= 10 ? `${p.day}/${p.month}/${p.year}` : `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }
 
-export function renderStaffEmail(payload) {
+// the alert sentence shown to staff (same text as the in-app notification)
+export function renderAlertText(payload) {
   const lang = payload.lang === "en" ? "en" : "ar", tz = payload.timezone;
   const p = { ...(payload.params || {}) };
   for (const k of ["end_date", "due_date", "license_expiry"]) if (p[k]) p[k] = fmtDateTime(String(p[k]).slice(0, 10), tz);
   for (const k of ["due", "pickup", "return"]) if (p[k]) p[k] = fmtDateTime(p[k], tz);
   p.category = lang === "ar" ? p.category_ar : p.category_en;
   if (p.days !== undefined) p.days = Math.abs(p.days);
-  const text = fill(TEXTS[lang][payload.type] || payload.type, p);
+  return fill(TEXTS[lang][payload.type] || payload.type, p);
+}
+export function renderStaffEmail(payload) {
+  const lang = payload.lang === "en" ? "en" : "ar";
+  const text = renderAlertText(payload);
   const priority = PRIORITY[lang][payload.priority] || payload.priority;
   const subject = fill(SUBJECT[lang], { company: payload.company, priority });
   const dir = lang === "ar" ? "rtl" : "ltr";
@@ -82,7 +87,10 @@ export const TEMPLATE_PARAMS = {
   return_reminder: ["customer", "car", "return"],
   overdue_notice: ["customer", "car", "return"],
   payment_reminder: ["customer", "balance", "contract_no"],
+  staff_alert: ["company", "alert"],
 };
+// WhatsApp template parameters may not contain new lines, tabs or more than 4 consecutive spaces
+export const waParam = (s) => String(s ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {5,}/g, "    ").trim().slice(0, 1000);
 export function waNumber(phone, cc = "961") {
   let d = String(phone || "").replace(/[^\d+]/g, "");
   if (d.startsWith("+")) return d.slice(1);
@@ -95,11 +103,12 @@ export function whatsappTemplateMessage(delivery, autoCfg) {
   const lang = p.lang === "en" ? "en" : "ar";
   const name = (cfg.template || "").trim();
   if (!name) return { error: "no template name configured for " + key };
-  v.return = fmtDateTime(v.return, p.timezone);
-  v.balance = `${v.currency || ""} ${Math.round(Number(v.balance || 0) * 100) / 100}`.trim();
+  if (!TEMPLATE_PARAMS[key]) return { error: "unknown template " + key };
+  if (key === "staff_alert") { v.company = p.company; v.alert = renderAlertText(p); }
+  else { v.return = fmtDateTime(v.return, p.timezone); v.balance = `${v.currency || ""} ${Math.round(Number(v.balance || 0) * 100) / 100}`.trim(); }
   return { body: { messaging_product: "whatsapp", to: waNumber(delivery.recipient, p.country_code), type: "template",
     template: { name, language: { code: (lang === "ar" ? cfg.lang_ar : cfg.lang_en) || lang },
-      components: [{ type: "body", parameters: TEMPLATE_PARAMS[key].map((k) => ({ type: "text", text: String(v[k] ?? "") })) }] } } };
+      components: [{ type: "body", parameters: TEMPLATE_PARAMS[key].map((k) => ({ type: "text", text: waParam(v[k]) })) }] } } };
 }
 
 /**

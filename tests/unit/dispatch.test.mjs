@@ -77,3 +77,21 @@ test("dispatch: not configured → skipped, nothing sent; transient error → re
 test("shared secret comparison", () => {
   assert.ok(safeEqual("abc", "abc")); assert.ok(!safeEqual("abc", "abd")); assert.ok(!safeEqual("", "")); assert.ok(!safeEqual("abc", undefined));
 });
+
+test("staff WhatsApp alert: template with company + alert text, sanitized parameters, staff language", async () => {
+  const d = { id: "s1", company_id: "c", channel: "whatsapp", audience: "staff", template_key: "staff_alert", recipient: "+961 70 111 222", attempts: 0,
+    payload: { type: "rental_overdue", priority: "high", lang: "ar", company: "Test\nRentals", timezone: "Asia/Beirut",
+      params: { contract_no: 7, customer: "Ali\t\tH", car: "Kia", due: "2026-01-15T08:00:00Z" } } };
+  const cfg = { staff_alert: { enabled: true, template: "staff_alert", lang_ar: "ar", lang_en: "en_US" } };
+  const m = whatsappTemplateMessage(d, cfg);
+  assert.equal(m.body.to, "96170111222");
+  assert.equal(m.body.template.language.code, "ar");
+  const [co, alert] = m.body.template.components[0].parameters.map((p) => p.text);
+  assert.equal(co, "Test Rentals", "new lines removed (Meta rejects them)");
+  assert.equal(alert, "العقد #7 Ali H — Kia متأخر منذ 15/01/2026 10:00");
+  assert.equal(whatsappTemplateMessage({ ...d, payload: { ...d.payload, lang: "en" } }, cfg).body.template.language.code, "en_US");
+  assert.match(whatsappTemplateMessage(d, {}).error, /no template/);
+  const h = harness([d], { creds: { whatsapp_cloud: { secret: "wa", config: { phone_number_id: "9" } } }, settings: { auto_whatsapp: cfg }, responses: [{ status: 200, json: { messages: [{ id: "wamid.s" }] } }] });
+  assert.equal((await dispatch(h.deps)).sent, 1);
+  assert.equal(h.logs[0].to_address, "96170111222");
+});

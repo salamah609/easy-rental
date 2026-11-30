@@ -413,3 +413,140 @@ grant execute on function public.request_subscription(uuid, text, text), public.
 revoke execute on function public.billing_set_checkout(uuid, text, text), public.billing_record_payment(text, text, text, uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.billing_set_checkout(uuid, text, text), public.billing_record_payment(text, text, text, uuid, text, jsonb) to service_role;
 revoke execute on function private.apply_invoice_payment(uuid, text, text, text) from public, anon, authenticated;
+
+
+-- =====================================================================================================
+-- PHASE 4 — staff phone numbers and WhatsApp alerts to staff
+-- Requires 20261130000000_notification_delivery.sql (queue_deliveries is replaced here with a staff branch).
+-- =====================================================================================================
+alter table public.memberships add column if not exists phone text;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'memberships_phone_chk') then
+    alter table public.memberships add constraint memberships_phone_chk check (phone is null or phone ~ '^\+?[0-9]{6,15}$');
+  end if;
+end $$;
+-- phone is written only through set_member_phone (no column grant)
+
+alter table public.notification_prefs add column if not exists whatsapp_min_priority text not null default 'high';
+alter table public.notification_prefs add column if not exists whatsapp_opt_in_at timestamptz;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'notification_prefs_wa_prio_chk') then
+    alter table public.notification_prefs add constraint notification_prefs_wa_prio_chk check (whatsapp_min_priority in ('low', 'normal', 'high', 'critical'));
+  end if;
+end $$;
+grant insert (whatsapp_min_priority), update (whatsapp_min_priority) on public.notification_prefs to authenticated;
+
+-- consent: WhatsApp alerts need the member's own phone number; the opt-in time is recorded by the server
+create or replace function private.prefs_whatsapp_consent() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.whatsapp_enabled then
+    if not exists (select 1 from public.memberships m where m.company_id = new.company_id and m.user_id = new.user_id and m.phone is not null) then
+      raise exception 'add your mobile number first' using hint = 'phone_required', errcode = 'P0001';
+    end if;
+    if tg_op = 'INSERT' or not old.whatsapp_enabled then new.whatsapp_opt_in_at := now(); else new.whatsapp_opt_in_at := old.whatsapp_opt_in_at; end if;
+  else
+    new.whatsapp_opt_in_at := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists prefs_whatsapp_consent on public.notification_prefs;
+create trigger prefs_whatsapp_consent before insert or update on public.notification_prefs for each row execute function private.prefs_whatsapp_consent();
+
+-- set a member's mobile number: the member themself, or a team manager (not the owner's number unless owner).
+-- Changing or clearing a number withdraws the WhatsApp opt-in (consent belongs to the number).
+create or replace function public.set_member_phone(p_company uuid, p_user uuid, p_phone text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := nullif(regexp_replace(coalesce(p_phone, ''), '[\s().-]', '', 'g'), ''); cur public.memberships;
+begin
+  select * into cur from public.memberships where company_id = p_company and user_id = p_user;
+  if not found then raise exception 'member not found' using errcode = 'P0002'; end if;
+  if not ((p_user = auth.uid() and private.is_member(p_company))
+          or (private.has_perm(p_company, 'team.manage') and (cur.role <> 'owner' or private.is_owner(p_company)))) then
+    raise exception 'permission denied' using errcode = '42501';
+  end if;
+  if not private.is_active(p_company) then raise exception 'subscription inactive' using hint = 'inactive', errcode = 'P0001'; end if;
+  if v is not null and v !~ '^\+?[0-9]{6,15}$' then raise exception 'invalid phone number' using hint = 'invalid_phone', errcode = 'P0001'; end if;
+  if v is distinct from cur.phone then
+    update public.memberships set phone = v where company_id = p_company and user_id = p_user;
+    update public.notification_prefs set whatsapp_enabled = false where company_id = p_company and user_id = p_user and whatsapp_enabled;
+  end if;
+  return v;
+end $$;
+revoke execute on function public.set_member_phone(uuid, uuid, text) from public, anon;
+grant execute on function public.set_member_phone(uuid, uuid, text) to authenticated;
+
+-- deliveries: staff WhatsApp branch added
+create or replace function private.queue_deliveries() returns integer
+language plpgsql security definer set search_path = '' as $$
+declare n integer := 0; k integer;
+begin
+  -- staff e-mail alerts: unresolved notifications of the last 24h, for members who enabled e-mail,
+  -- did not mute the type, have the permission and branch the notification requires
+  insert into public.notification_deliveries (company_id, channel, audience, notification_id, user_id, recipient, payload, dedupe_key)
+  select n.company_id, 'email', 'staff', n.id, m.user_id, u.email,
+         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'timezone', c.timezone),
+         'email:' || n.id || ':' || m.user_id
+    from public.notifications n
+    join public.companies c on c.id = n.company_id and c.plan <> 'inactive'
+    join public.memberships m on m.company_id = n.company_id
+    join public.notification_prefs p on p.company_id = m.company_id and p.user_id = m.user_id and p.email_enabled and not (n.type = any (p.muted_types))
+    join auth.users u on u.id = m.user_id and u.email is not null
+   where n.resolved_at is null and n.created_at > now() - interval '1 day'
+     and (n.required_perm is null or m.role = 'owner'
+          or exists (select 1 from public.role_permissions rp where rp.company_id = m.company_id and rp.role = m.role and rp.permission = n.required_perm))
+     and (n.branch_id is null or m.branch_id is null or m.branch_id = n.branch_id)
+     and exists (select 1 from private.integration_credentials ic where ic.company_id = n.company_id and ic.provider = 'email_resend' and ic.secret is not null)
+  on conflict (company_id, dedupe_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- staff WhatsApp alerts (round 4): members who saved a phone number, opted in (consent time recorded), did not mute
+  -- the type and whose minimum priority is reached; the company must enable the Meta "staff_alert" template
+  insert into public.notification_deliveries (company_id, channel, audience, notification_id, user_id, recipient, template_key, payload, dedupe_key)
+  select n.company_id, 'whatsapp', 'staff', n.id, m.user_id, m.phone, 'staff_alert',
+         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'timezone', c.timezone,
+                            'country_code', coalesce(c.settings->>'phone_country_code', '961')),
+         'wa:staff:' || n.id || ':' || m.user_id
+    from public.notifications n
+    join public.companies c on c.id = n.company_id and c.plan <> 'inactive'
+    join public.memberships m on m.company_id = n.company_id and m.phone is not null
+    join public.notification_prefs p on p.company_id = m.company_id and p.user_id = m.user_id and p.whatsapp_enabled and p.whatsapp_opt_in_at is not null
+         and not (n.type = any (p.muted_types))
+         and coalesce(array_position(array['low','normal','high','critical'], n.priority), 2) >= coalesce(array_position(array['low','normal','high','critical'], p.whatsapp_min_priority), 3)
+   where n.resolved_at is null and n.created_at > now() - interval '1 day'
+     and (n.required_perm is null or m.role = 'owner'
+          or exists (select 1 from public.role_permissions rp where rp.company_id = m.company_id and rp.role = m.role and rp.permission = n.required_perm))
+     and (n.branch_id is null or m.branch_id is null or m.branch_id = n.branch_id)
+     and coalesce((c.settings->'auto_whatsapp'->'staff_alert'->>'enabled')::boolean, false)
+     and private.has_feature(c.id, 'whatsapp_api')
+     and exists (select 1 from private.integration_credentials ic where ic.company_id = c.id and ic.provider = 'whatsapp_cloud' and ic.secret is not null)
+  on conflict (company_id, dedupe_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+
+  -- customer WhatsApp reminders (Meta template messages), only for companies that enabled them
+  insert into public.notification_deliveries (company_id, channel, audience, rental_id, recipient, template_key, payload, dedupe_key)
+  select r.company_id, 'whatsapp', 'customer', r.id, r.customer_phone, x.key,
+         jsonb_build_object('lang', coalesce(r.contract_language, c.locale), 'timezone', c.timezone, 'country_code', coalesce(c.settings->>'phone_country_code', '961'),
+           'vars', jsonb_build_object('customer', r.customer_name, 'contract_no', r.contract_no, 'car', ca.name || ' ' || ca.plate,
+                                      'return', r.return_due_at, 'balance', round(coalesce(r.total, 0) - r.paid_total, 2), 'currency', c.currency, 'company', c.name)),
+         x.dedupe
+    from public.rentals r
+    join public.companies c on c.id = r.company_id and c.plan <> 'inactive'
+    join public.cars ca on ca.id = r.car_id
+    cross join lateral (values
+      ('return_reminder', 'wa:ret:' || r.id,
+        r.status = 'active' and r.return_due_at between now() + interval '12 hours' and now() + interval '36 hours'),
+      ('overdue_notice', 'wa:ovd:' || r.id || ':' || to_char(now() at time zone c.timezone, 'YYYYMMDD'),
+        r.status = 'active' and r.return_due_at < now() - interval '2 hours'),
+      ('payment_reminder', 'wa:pay:' || r.id || ':' || to_char(now() at time zone c.timezone, 'IYYYIW'),
+        r.status = 'returned' and coalesce(r.total, 0) - r.paid_total > 0.009 and r.returned_at <= (now() at time zone c.timezone)::date - 3)
+    ) as x(key, dedupe, due)
+   where x.due and r.customer_phone is not null
+     and coalesce((c.settings->'auto_whatsapp'->x.key->>'enabled')::boolean, false)
+     and private.has_feature(c.id, 'whatsapp_api')
+     and exists (select 1 from private.integration_credentials ic where ic.company_id = c.id and ic.provider = 'whatsapp_cloud' and ic.secret is not null)
+  on conflict (company_id, dedupe_key) do nothing;
+  get diagnostics k = row_count; n := n + k;
+  return n;
+end $$;
+revoke execute on function private.queue_deliveries() from public, anon, authenticated;
