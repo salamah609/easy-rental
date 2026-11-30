@@ -348,6 +348,10 @@ const D = {
   trackingHint: ["Refreshes every 30 seconds while this page is open. Positions come from your GPS devices through the tracking webhook.", "يتحدث كل 30 ثانية طالما الصفحة مفتوحة. المواقع تأتي من أجهزة التتبع عبر رابط الويب الخاص بالتتبع."],
   gpsAdapters: ["GPS platforms and tracker apps", "منصات وتطبيقات التتبع"],
   gpsAdaptersHint: ["Use these addresses in your GPS platform or tracker app; replace <token> with your GPS token. The device ID on each vehicle must match the tracker's unique ID / IMEI. Speeds in knots are converted to km/h.", "استخدم هذه العناوين في منصة التتبع أو تطبيق التتبع، واستبدل <token> برمز GPS الخاص بك. يجب أن يطابق معرف الجهاز في كل سيارة المعرف الفريد / IMEI لجهاز التتبع. السرعات بالعقدة تُحوّل إلى كم/س."],
+  // round 4 alerts
+  nt_installment_overdue: ["#{contract_no} {customer}: installment overdue since {due_date} — {amount} due", "العقد #{contract_no} {customer}: قسط متأخر منذ {due_date} — المستحق {amount}"], ntype_installment_overdue: ["Overdue installments", "أقساط متأخرة"],
+  nt_subscription_expiring: ["Your subscription ends on {end_date} ({days} days left)", "ينتهي اشتراكك في {end_date} (متبقٍ {days} أيام)"], ntype_subscription_expiring: ["Subscription ending", "انتهاء الاشتراك"],
+  nt_invoice_open: ["Subscription invoice #{invoice_no} ({amount}) is awaiting payment", "فاتورة الاشتراك #{invoice_no} ({amount}) بانتظار الدفع"], ntype_invoice_open: ["Subscription invoices", "فواتير الاشتراك"],
   pdfPage: ["Page {n} of {total}", "صفحة {n} من {total}"],
   // subscription billing (round 4)
   companies: ["Companies", "الشركات"], invoices: ["Invoices", "الفواتير"], plansPricing: ["Plans & pricing", "الباقات والأسعار"], platformSettings: ["Platform settings", "إعدادات المنصة"],

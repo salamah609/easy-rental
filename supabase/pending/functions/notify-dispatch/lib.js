@@ -23,6 +23,9 @@ export const TEXTS = {
     payment_voided: "Payment receipt #{receipt_no} ({amount}) was voided: {reason}",
     unauthorized_movement: "{car} ({plate}) is moving ({speed} km/h) while not rented",
     geofence_exit: "{car} ({plate}) left zone {zone}",
+    installment_overdue: "#{contract_no} {customer}: installment overdue since {due_date} — {amount} due",
+    subscription_expiring: "Your subscription ends on {end_date} ({days} days left)",
+    invoice_open: "Subscription invoice #{invoice_no} ({amount}) is awaiting payment",
   },
   ar: {
     insurance_expiry: "تأمين {kind} للسيارة {car} ({plate}) ينتهي في {end_date} (خلال {days} أيام)",
@@ -43,6 +46,9 @@ export const TEXTS = {
     payment_voided: "تم إلغاء الإيصال #{receipt_no} ({amount}): {reason}",
     unauthorized_movement: "{car} ({plate}) تتحرك ({speed} كم/س) وهي غير مؤجّرة",
     geofence_exit: "{car} ({plate}) خرجت من المنطقة {zone}",
+    installment_overdue: "العقد #{contract_no} {customer}: قسط متأخر منذ {due_date} — المستحق {amount}",
+    subscription_expiring: "ينتهي اشتراكك في {end_date} (متبقٍ {days} أيام)",
+    invoice_open: "فاتورة الاشتراك #{invoice_no} ({amount}) بانتظار الدفع",
   },
 };
 const PRIORITY = { en: { critical: "Critical", high: "High", normal: "Normal", low: "Low" }, ar: { critical: "حرج", high: "عالٍ", normal: "عادي", low: "منخفض" } };
@@ -69,6 +75,7 @@ export function renderAlertText(payload) {
   for (const k of ["due", "pickup", "return"]) if (p[k]) p[k] = fmtDateTime(p[k], tz);
   p.category = lang === "ar" ? p.category_ar : p.category_en;
   if (p.days !== undefined) p.days = Math.abs(p.days);
+  if (p.amount !== undefined) p.amount = `${p.currency || payload.currency || ""} ${Math.round(Number(p.amount) * 100) / 100}`.trim();
   return fill(TEXTS[lang][payload.type] || payload.type, p);
 }
 export function renderStaffEmail(payload) {

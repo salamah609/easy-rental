@@ -485,7 +485,7 @@ begin
   -- did not mute the type, have the permission and branch the notification requires
   insert into public.notification_deliveries (company_id, channel, audience, notification_id, user_id, recipient, payload, dedupe_key)
   select n.company_id, 'email', 'staff', n.id, m.user_id, u.email,
-         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'timezone', c.timezone),
+         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'currency', c.currency, 'timezone', c.timezone),
          'email:' || n.id || ':' || m.user_id
     from public.notifications n
     join public.companies c on c.id = n.company_id and c.plan <> 'inactive'
@@ -504,7 +504,7 @@ begin
   -- the type and whose minimum priority is reached; the company must enable the Meta "staff_alert" template
   insert into public.notification_deliveries (company_id, channel, audience, notification_id, user_id, recipient, template_key, payload, dedupe_key)
   select n.company_id, 'whatsapp', 'staff', n.id, m.user_id, m.phone, 'staff_alert',
-         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'timezone', c.timezone,
+         jsonb_build_object('type', n.type, 'params', n.params, 'priority', n.priority, 'lang', c.locale, 'company', c.name, 'currency', c.currency, 'timezone', c.timezone,
                             'country_code', coalesce(c.settings->>'phone_country_code', '961')),
          'wa:staff:' || n.id || ':' || m.user_id
     from public.notifications n
@@ -550,3 +550,210 @@ begin
   return n;
 end $$;
 revoke execute on function private.queue_deliveries() from public, anon, authenticated;
+
+
+-- =====================================================================================================
+-- PHASE 6 — remaining audit items
+-- =====================================================================================================
+-- 1. Free Trial advertises "multiple branches": allow 2 branches (only if the limit was never changed).
+update public.plans set max_branches = 2 where id = 'trial' and max_branches = 1;
+
+-- 2. One free trial per account: an owner's further companies start with the trial already used
+--    (they can subscribe right away from Settings → Subscription). The 5-companies cap stays.
+create or replace function public.create_company(p_name text, p_currency text default '$', p_locale text default 'ar', p_display_name text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := (select auth.uid());
+  cid uuid;
+  trial_used boolean;
+begin
+  if uid is null then raise exception 'not authenticated' using errcode = '28000'; end if;
+  if (select count(*) from public.memberships m where m.user_id = uid and m.role = 'owner') >= 5 then
+    raise exception 'too many companies' using errcode = 'P0001';
+  end if;
+  trial_used := exists (select 1 from public.memberships m where m.user_id = uid and m.role = 'owner');
+  insert into public.companies (name, currency, locale)
+  values (trim(p_name), coalesce(nullif(trim(p_currency), ''), '$'), coalesce(p_locale, 'ar'))
+  returning id into cid;
+  if trial_used then update public.companies set trial_ends_at = now() where id = cid; end if;
+  insert into public.memberships (company_id, user_id, role, display_name)
+  values (cid, uid, 'owner', nullif(trim(p_display_name), ''));
+  perform private.seed_company_defaults(cid);
+  return cid;
+end $$;
+revoke execute on function public.create_company(text, text, text, text) from public, anon;
+grant execute on function public.create_company(text, text, text, text) to authenticated;
+
+-- 3. Alerts for overdue installments, subscription/trial ending, open subscription invoices
+--    (same function as production + three blocks; new types resolve automatically like the others).
+create or replace function private.refresh_company_notifications(p_company uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  s jsonb; tz text; today date;
+  ins_days jsonb; warn_km integer; warn_days integer; lic_days integer;
+  gen_types text[] := array['insurance_expiry','insurance_expired','maintenance_due','maintenance_overdue','oil_change_due',
+                            'return_today','rental_overdue','pickup_upcoming','pickup_late','unpaid_balance','license_expiry',
+                            'vehicle_unavailable',
+                            'installment_overdue','subscription_expiring','invoice_open'];
+begin
+  select settings, coalesce(timezone, 'Asia/Beirut') into s, tz from public.companies where id = p_company;
+  if not found then return; end if;
+  today := (now() at time zone tz)::date;
+  ins_days := coalesce(s->'insurance_reminder_days', '[30,15,7,1]'::jsonb);
+  warn_km := coalesce((s->>'maintenance_warn_km')::integer, 500);
+  warn_days := coalesce((s->>'maintenance_warn_days')::integer, 14);
+  lic_days := coalesce((s->>'license_warn_days')::integer, 30);
+
+  -- time based car status (reservations within 24h -> reserved)
+  update public.cars c set status = private.car_auto_status(c.id)
+   where c.company_id = p_company and c.status in ('available','reserved','rented') and c.status <> private.car_auto_status(c.id);
+
+  create temp table if not exists _cur (key text primary key, type text, priority text, entity_type text, entity_id uuid,
+                                        params jsonb, due_at timestamptz, perm text, branch uuid) on commit drop;
+  truncate _cur;
+
+  -- insurance: latest policy per car + kind
+  insert into _cur
+  select case when x.left_days < 0 then 'ins:' || x.id || ':expired' else 'ins:' || x.id || ':' || x.threshold end,
+         case when x.left_days < 0 then 'insurance_expired' else 'insurance_expiry' end,
+         case when x.left_days < 0 then 'critical' when x.left_days <= 7 then 'high' else 'normal' end,
+         'car', x.car_id,
+         jsonb_build_object('car', x.car_name, 'plate', x.plate, 'kind', x.kind, 'end_date', x.end_date, 'days', x.left_days),
+         x.end_date::timestamptz, null, x.branch_id
+  from (
+    select i.id, i.car_id, i.kind, i.end_date, c.name as car_name, c.plate, c.branch_id, (i.end_date - today) as left_days,
+           (select min(d::int) from jsonb_array_elements_text(ins_days) d where d::int >= (i.end_date - today)) as threshold
+    from (select distinct on (car_id, kind) * from public.car_insurances where company_id = p_company order by car_id, kind, end_date desc) i
+    join public.cars c on c.id = i.car_id and c.status <> 'sold'
+  ) x
+  where x.left_days < 0 or x.threshold is not null
+  on conflict do nothing;
+
+  -- maintenance schedules
+  insert into _cur
+  select 'mnt:' || sc.id || ':' || coalesce(sc.next_due_km::text, '') || ':' || coalesce(sc.next_due_date::text, '') || ':' ||
+           (case when ov then 'o' else 'd' end),
+         case when ov then 'maintenance_overdue' when mc.key = 'oil_change' then 'oil_change_due' else 'maintenance_due' end,
+         case when ov then 'high' else 'normal' end, 'car', c.id,
+         jsonb_build_object('car', c.name, 'plate', c.plate, 'category_key', mc.key, 'category_ar', mc.name_ar, 'category_en', mc.name_en,
+                            'due_km', sc.next_due_km, 'due_date', sc.next_due_date, 'km_left', km_left, 'days_left', days_left),
+         sc.next_due_date::timestamptz, null, c.branch_id
+  from public.maintenance_schedules sc
+  join public.cars c on c.id = sc.car_id and c.status <> 'sold'
+  join public.maintenance_categories mc on mc.id = sc.category_id
+  cross join lateral (select sc.next_due_km - c.odometer_km as km_left, sc.next_due_date - today as days_left) l
+  cross join lateral (select coalesce(l.km_left <= 0, false) or coalesce(l.days_left < 0, false) as ov) o
+  where sc.company_id = p_company and sc.active
+    and (coalesce(l.km_left <= warn_km, false) or coalesce(l.days_left <= warn_days, false))
+  on conflict do nothing;
+
+  -- legacy oil-change km on cars without an oil schedule
+  insert into _cur
+  select 'oil:' || c.id || ':' || c.next_service_km, 'oil_change_due',
+         case when c.next_service_km <= c.odometer_km then 'high' else 'normal' end, 'car', c.id,
+         jsonb_build_object('car', c.name, 'plate', c.plate, 'due_km', c.next_service_km, 'km_left', c.next_service_km - c.odometer_km),
+         null, null, c.branch_id
+  from public.cars c
+  where c.company_id = p_company and c.status <> 'sold' and c.next_service_km is not null and c.odometer_km is not null
+    and c.next_service_km - c.odometer_km <= warn_km
+    and not exists (select 1 from public.maintenance_schedules sc join public.maintenance_categories mc on mc.id = sc.category_id
+                    where sc.car_id = c.id and mc.key = 'oil_change' and sc.active)
+  on conflict do nothing;
+
+  -- rentals: due back today, overdue, upcoming and late pick-ups, vehicle unavailable for a booking
+  insert into _cur
+  select case when r.return_due_at < now() then 'ovd:' || r.id else 'ret:' || r.id || ':' || today end,
+         case when r.return_due_at < now() then 'rental_overdue' else 'return_today' end,
+         case when r.return_due_at < now() then 'critical' else 'normal' end, 'rental', r.id,
+         jsonb_build_object('contract_no', r.contract_no, 'customer', r.customer_name, 'car', c.name, 'plate', c.plate, 'due', r.return_due_at),
+         r.return_due_at, 'rentals.view', r.branch_id
+  from public.rentals r join public.cars c on c.id = r.car_id
+  where r.company_id = p_company and r.status = 'active'
+    and (r.return_due_at < now() or (r.return_due_at at time zone tz)::date = today)
+  on conflict do nothing;
+
+  insert into _cur
+  select case when r.pickup_at < now() then 'pkl:' || r.id else 'pku:' || r.id || ':' || r.pickup_at end,
+         case when r.pickup_at < now() then 'pickup_late' else 'pickup_upcoming' end,
+         case when r.pickup_at < now() then 'high' else 'normal' end, 'rental', r.id,
+         jsonb_build_object('contract_no', r.contract_no, 'customer', r.customer_name, 'car', c.name, 'plate', c.plate, 'pickup', r.pickup_at),
+         r.pickup_at, 'rentals.view', r.branch_id
+  from public.rentals r join public.cars c on c.id = r.car_id
+  where r.company_id = p_company and r.status = 'reserved' and r.pickup_at < now() + interval '24 hours'
+  on conflict do nothing;
+
+  insert into _cur
+  select 'unav:' || r.id || ':' || c.status, 'vehicle_unavailable', 'high', 'rental', r.id,
+         jsonb_build_object('contract_no', r.contract_no, 'customer', r.customer_name, 'car', c.name, 'plate', c.plate,
+                            'status', c.status, 'pickup', r.pickup_at),
+         r.pickup_at, 'rentals.view', r.branch_id
+  from public.rentals r join public.cars c on c.id = r.car_id
+  where r.company_id = p_company and r.status = 'reserved' and r.pickup_at < now() + interval '72 hours'
+    and c.status in ('maintenance','out_of_service','sold')
+  on conflict do nothing;
+
+  -- unpaid balances on returned rentals
+  insert into _cur
+  select 'bal:' || r.id, 'unpaid_balance', case when r.returned_at < today - 30 then 'high' else 'normal' end, 'rental', r.id,
+         jsonb_build_object('contract_no', r.contract_no, 'customer', r.customer_name, 'balance', round(r.total - r.paid_total, 2)),
+         r.actual_return_at, 'payments.record', r.branch_id
+  from public.rentals r
+  where r.company_id = p_company and r.status = 'returned' and coalesce(r.total, 0) - r.paid_total > 0.009
+  on conflict do nothing;
+
+  -- driving licences expiring soon / recently, or expired with an open booking
+  insert into _cur
+  select 'lic:' || cu.id || ':' || cu.license_expiry, 'license_expiry',
+         case when cu.license_expiry < today then 'high' else 'normal' end, 'customer', cu.id,
+         jsonb_build_object('customer', cu.name, 'license_expiry', cu.license_expiry, 'days', cu.license_expiry - today),
+         cu.license_expiry::timestamptz, 'customers.view', null
+  from public.customers cu
+  where cu.company_id = p_company and cu.license_expiry is not null
+    and (cu.license_expiry between today - 30 and today + lic_days
+         or (cu.license_expiry < today and exists (select 1 from public.rentals r where r.customer_id = cu.id and r.status in ('reserved','active'))))
+  on conflict do nothing;
+
+  -- round 4: overdue installments (amount due by today not yet covered by payments)
+  insert into _cur
+  select 'inst:' || x.id || ':' || x.due_count, 'installment_overdue', case when x.oldest < today - 14 then 'high' else 'normal' end, 'rental', x.id,
+         jsonb_build_object('contract_no', x.contract_no, 'customer', x.customer_name, 'amount', round(x.overdue, 2), 'due_date', x.oldest),
+         x.oldest::timestamptz, 'payments.record', x.branch_id
+  from (
+    select r.id, r.contract_no, r.customer_name, r.branch_id, count(i.*) as due_count, min(i.due_date) as oldest,
+           sum(i.amount) - r.paid_total as overdue
+    from public.rentals r
+    join public.rental_installments i on i.rental_id = r.id and i.due_date < today
+    where r.company_id = p_company and r.status in ('reserved', 'active', 'returned')
+    group by r.id
+  ) x
+  where x.overdue > 0.009
+  on conflict do nothing;
+
+  -- round 4: subscription / trial ending within 7 days, open subscription invoices (owners and settings managers)
+  insert into _cur
+  select 'sub:' || co.plan || ':' || (e.ends at time zone tz)::date, 'subscription_expiring',
+         case when e.ends < now() + interval '3 days' then 'high' else 'normal' end, 'company', co.id,
+         jsonb_build_object('plan', co.plan, 'end_date', (e.ends at time zone tz)::date, 'days', greatest(0, (e.ends at time zone tz)::date - today)),
+         e.ends, 'settings.manage', null
+  from public.companies co
+  cross join lateral (select case when co.plan = 'trial' then co.trial_ends_at else co.subscription_ends_at end as ends) e
+  where co.id = p_company and co.plan <> 'inactive' and e.ends between now() and now() + interval '7 days'
+  on conflict do nothing;
+
+  insert into _cur
+  select 'sinv:' || si.id, 'invoice_open', 'normal', 'company', p_company,
+         jsonb_build_object('invoice_no', si.invoice_no, 'amount', si.amount, 'currency', si.currency, 'plan', si.plan_id),
+         si.created_at, 'settings.manage', null
+  from public.subscription_invoices si
+  where si.company_id = p_company and si.status = 'open'
+  on conflict do nothing;
+
+  insert into public.notifications (company_id, branch_id, type, priority, entity_type, entity_id, params, dedupe_key, due_at, required_perm)
+  select p_company, branch, type, priority, entity_type, entity_id, params, key, due_at, perm from _cur
+  on conflict (company_id, dedupe_key) do update set params = excluded.params, priority = excluded.priority, resolved_at = null;
+
+  update public.notifications n set resolved_at = now()
+   where n.company_id = p_company and n.resolved_at is null and n.type = any (gen_types)
+     and not exists (select 1 from _cur c where c.key = n.dedupe_key);
+end $$;
+revoke execute on function private.refresh_company_notifications(uuid) from public, anon, authenticated;

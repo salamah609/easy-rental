@@ -95,3 +95,10 @@ test("staff WhatsApp alert: template with company + alert text, sanitized parame
   assert.equal((await dispatch(h.deps)).sent, 1);
   assert.equal(h.logs[0].to_address, "96170111222");
 });
+
+test("round-4 alert texts: installment overdue amount with currency, subscription ending", async () => {
+  const { renderAlertText } = await import("../../supabase/pending/functions/notify-dispatch/lib.js");
+  assert.equal(renderAlertText({ type: "installment_overdue", lang: "en", currency: "$", timezone: "Asia/Beirut", params: { contract_no: 4, customer: "Ali", amount: 500, due_date: "2026-11-10" } }),
+    "#4 Ali: installment overdue since 10/11/2026 — $ 500 due");
+  assert.equal(renderAlertText({ type: "subscription_expiring", lang: "ar", params: { end_date: "2026-12-05", days: 5 } }), "ينتهي اشتراكك في 05/12/2026 (متبقٍ 5 أيام)");
+});

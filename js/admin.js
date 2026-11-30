@@ -6,7 +6,7 @@ const ER = window.ER, S = ER.S, sb = ER.sb, t = ER.t, tt = ER.tt, esc = ER.esc, 
 // ---------------------------------------------------------------- notifications
 const NOTIF_TYPES = ["insurance_expiry", "insurance_expired", "maintenance_due", "maintenance_overdue", "oil_change_due", "return_today", "rental_overdue",
   "pickup_upcoming", "pickup_late", "new_reservation", "reservation_cancelled", "booking_request", "unpaid_balance", "license_expiry", "vehicle_unavailable",
-  "payment_voided", "unauthorized_movement", "geofence_exit"];
+  "payment_voided", "unauthorized_movement", "geofence_exit", "installment_overdue", "subscription_expiring", "invoice_open"];
 ER.notifText = (n) => {
   const p = { ...n.params };
   for (const k of ["end_date", "due_date", "license_expiry"]) if (p[k]) p[k] = ER.fmtDate(p[k]);
@@ -21,7 +21,7 @@ ER.notifText = (n) => {
   return t("nt_" + n.type, p);
 };
 ER.notifLink = (n) => n.entity_type === "car" ? ER.href("vehicles/" + n.entity_id) : n.entity_type === "rental" ? ER.href("rentals/" + n.entity_id)
-  : n.entity_type === "customer" ? ER.href("customers/" + n.entity_id) : n.entity_type === "booking_request" ? ER.href("bookings") : n.entity_type === "payment" ? ER.href("finance/payments") : ER.href("notifications");
+  : n.entity_type === "customer" ? ER.href("customers/" + n.entity_id) : n.entity_type === "booking_request" ? ER.href("bookings") : n.entity_type === "payment" ? ER.href("finance/payments") : n.entity_type === "company" ? ER.href("settings/subscription") : ER.href("notifications");
 
 function viewNotifications(route) {
   const f = route.query.f || "unread";
