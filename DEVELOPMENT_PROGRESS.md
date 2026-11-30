@@ -1,21 +1,13 @@
 # Development progress — Easy Rental SaaS
 
-_Last updated: 2026-11-30 (round 5: verification, fixes, deployment)_
+_Last updated: 2026-11-30 (round 5: verification, production database upgrade)_
 
 ## ▶ Resume here
-**State:** branch `ccr-5594a1c0-un7luy`, pull request #1 open for review (not merged). Production database: only change since round 1 = **the owner of Salam.ah added as Super Admin** (approved 2026-11-30; one row in `platform_admins`, verified: admin console functions work for that account and are refused for others). All pending SQL still **not applied** — awaiting approval.
-Edge Functions deployed on 2026-11-30 (authorized): `whatsapp-send` v2 (permission + active-subscription checks), `gps-adapter` v1. Not deployed: `notify-dispatch` (needs the pending SQL + secret), `billing` (Stripe intentionally not activated; bank transfer is the payment method).
+**State (2026-11-30, end of day):** pull request #1 open, **not merged** (the live site still serves the old app from `main`). **Production database upgraded** (approved): migrations `20261130000000_notification_delivery` (sections 1–3), `20261201000000_audit_fixes`, `20261202000000_round4` (applied as 3 parts) and `20261203000000_hardening` are applied and recorded in Supabase; they now live in `supabase/migrations/`. Verified after install: every existing row identical to backup v2 (only approved change: Free Trial allows 2 branches); production schema identical (10-category catalog checksum) to the local twin on which all DB suites pass; live checks as the owner / another user / anonymous pass; Super Admin = Salam.ah owner only. The old app on `main` keeps working (nothing removed or renamed).
+**Not done (needs approval):** `supabase/pending/20261204000000_notify_dispatch_schedule.sql` (15-minute alert scheduler) + deploying `notify-dispatch`; merging PR #1. Stripe stays off.
+**Rollback:** `supabase/rollback/20261130-20261203_install_rollback.sql` (verified on the twin: restores the previous structure and every existing row; drops the new tables and their data).
 
-**Last test run (2026-11-30):** unit 44/44 · browser workflows 486/486 (incl. phone-width checks of every page) · accessibility 0 serious/critical · Edge Functions type check 4/4 (Deno) · production-twin database: migrations replayed, schema identical to production (checksums), pending install + data-preservation + 4 DB suites pass · upgrade rehearsed on a restored copy of the real production data · CI green · live end-to-end against the real backend: **blocked** (network).
-
-**To go live (needs your approval), in order:**
-1. Approve applying the pending SQL. A verified backup of all production app data exists (v2, taken after the Super Admin row; restored into the twin = identical checksums for all tables). The full upgrade + subscription flow was rehearsed on that restored data. Supabase Free plan has no automatic backups.
-2. Apply, in order: `supabase/pending/20261130000000_notification_delivery.sql` (sections 1–3; the cron part needs the Vault secret), `20261201000000_audit_fixes.sql`, `20261202000000_round4.sql`, `20261203000000_hardening.sql`.
-3. ~~Make the owner Super Admin~~ (done). After the install: set plan prices and bank-transfer instructions in Super Admin → Plans & pricing / Platform settings.
-4. Deploy `notify-dispatch` with the shared secret; dashboard: enable leaked-password protection.
-5. Merge the pull request (GitHub Pages deploys `main`).
-
-**How to run tests:** `npm install` · `npm test` · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:functions` (needs Deno) · `npm run test:db` (local PostgreSQL 16; production twin) · `npm run test:live` (needs network + test account).
+**How to run tests:** `npm install` · `npm run build` · `npm test` · `npm run lint` (Deno) · `npm run test:functions` (Deno) · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:db` (local PostgreSQL; production twin + upgrade on realistic data + 6 suites) · `npm run test:live` (needs network + test account).
 
 ## Round 5 (2026-11-30): verification, fixes, deployment
 - **Production-twin database** (`tests/db/local/`): a local PostgreSQL 16 with a minimal Supabase stand-in replays the original tables (taken read-only from the production catalog — they were never in the repository), all 10 migrations and the production-only objects of the original app. A catalog fingerprint (columns, constraints, functions, function privileges, indexes, policies, RLS flags, table and column grants) is **identical to production**; triggers differ only by Supabase's internal storage triggers. `run.sh --pending` then seeds realistic data, applies all pending files **in order**, proves every existing row is unchanged (only intended change: Free Trial allows 2 branches) and runs all DB suites (security & tenant isolation 70 checks, analytics, staff WhatsApp 19, phase 6 10). Runs in CI.

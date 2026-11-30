@@ -115,14 +115,3 @@ begin
 end $$;
 revoke execute on function private.queue_deliveries() from public, anon, authenticated;
 
--- 4. schedule ---------------------------------------------------------------------------
-create extension if not exists pg_net;
-select cron.unschedule('notify-dispatch') where exists (select 1 from cron.job where jobname = 'notify-dispatch');
-select cron.schedule('notify-dispatch', '*/15 * * * *', $job$
-  select private.queue_deliveries();
-  select net.http_post(
-    url := 'https://ovvfncpbasnerrpqngkh.supabase.co/functions/v1/notify-dispatch',
-    headers := jsonb_build_object('Content-Type', 'application/json',
-      'x-dispatch-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'notify_dispatch_secret')),
-    body := '{}'::jsonb);
-$job$);

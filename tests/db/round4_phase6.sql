@@ -1,6 +1,6 @@
 -- Round 4 / Phase 6: one free trial per account, trial branch limit, and the new alerts
 -- (installment_overdue, subscription_expiring, invoice_open). Run in a rolled-back transaction AFTER applying
--- supabase/pending/20261202000000_round4.sql (needs rental_installments and subscription_invoices).
+-- supabase/migrations/20261202000000_round4.sql (applied; needs rental_installments and subscription_invoices).
 create or replace function pg_temp.as_user(uid uuid) returns void language plpgsql as $$
 begin execute 'reset role'; perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true); execute 'set local role authenticated'; end $$;
 create or replace function pg_temp.as_admin() returns void language plpgsql as $$

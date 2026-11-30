@@ -31,18 +31,23 @@ apply "supabase stand-in" "$ROOT/tests/db/local/000_supabase_shim.sql"
 $PSQL -c "create extension btree_gist with schema extensions" >/dev/null
 python3 "$ROOT/tests/db/local/base_schema.py" >/dev/null
 apply "original base tables" "$ROOT/tests/db/local/00_base.sql"
-for m in "$ROOT"/supabase/migrations/*.sql; do apply "migration $(basename "$m")" "$m"; done
-apply "production-only objects (original app)" "$ROOT/tests/db/local/99_production_only.sql"
 snap() { { echo "set snap.phase = '$1';"; cat "$ROOT/tests/db/local/snapshot.sql"; } > "$WORK/snap_$1.sql"; apply "data checksum ($1)" "$WORK/snap_$1.sql"; grep -o "ok - .*" "$WORK/out.txt" | sed "s/^/      /" || true; }
+# round-1 migrations, then the original app's production-only objects, then realistic data; the round-4/5 upgrade
+# migrations (20261130+) are applied on top of that data and must leave every existing row unchanged.
+upgraded=0
+for m in "$ROOT"/supabase/migrations/*.sql; do
+  if [ "$upgraded" = 0 ] && [[ "$(basename "$m")" > "20261130" ]]; then
+    apply "production-only objects (original app)" "$ROOT/tests/db/local/99_production_only.sql"
+    apply "seed: realistic existing data" "$ROOT/tests/db/local/seed.sql"
+    snap before; upgraded=1
+  fi
+  apply "migration $(basename "$m")" "$m"
+done
+[ "$upgraded" = 1 ] && snap after && $PSQL -c "drop table public.__snap" >/dev/null
 if [ "$PENDING" = 1 ]; then
-  apply "seed: realistic existing data" "$ROOT/tests/db/local/seed.sql"
-  snap before
   for m in "$ROOT"/supabase/pending/*.sql; do apply "pending   $(basename "$m")" "$m"; done
-  snap after
-  $PSQL -c "drop table public.__snap" >/dev/null
 fi
-suites="security_and_logic.sql analytics.sql"
-[ "$PENDING" = 1 ] && suites="$suites round4_staff_whatsapp.sql round4_phase6.sql release_security.sql release_business.sql"
+suites="security_and_logic.sql analytics.sql round4_staff_whatsapp.sql round4_phase6.sql release_security.sql release_business.sql"
 for s in $suites; do
   f="$WORK/sql/suite_$s"
   { echo "begin;"; grep -vE '^(begin|rollback);$' "$ROOT/tests/db/$s"; echo "rollback;"; } > "$f"

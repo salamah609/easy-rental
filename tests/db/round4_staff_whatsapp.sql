@@ -1,6 +1,6 @@
 -- Round 4 / Phase 4: staff phone numbers, WhatsApp opt-in and the staff WhatsApp delivery queue.
 -- Run inside a transaction that is rolled back, AFTER applying (in the same transaction) sections 1–3 of
--- supabase/pending/20261130000000_notification_delivery.sql, 20261201000000_audit_fixes.sql and 20261202000000_round4.sql.
+-- supabase/migrations up to 20261203000000_hardening.sql (applied in production 2026-11-30).
 -- Uses the helper functions pg_temp.as_user / as_admin / ok from tests/db/security_and_logic.sql (defined again here).
 create or replace function pg_temp.as_user(uid uuid) returns void language plpgsql as $$
 begin

@@ -166,12 +166,15 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.click("button[data-act=returnForm]"); await page.waitForSelector("#returnForm");
   await page.fill("#returnForm [name=in_km]", "10500"); await page.dispatchEvent("#returnForm [name=in_km]", "input");
   await page.fill("#returnForm [name=in_fuel]", "6");
-  await page.waitForTimeout(150);
-  const sum = await page.locator("#returnSum").innerText();
+  // wait for the live summary instead of a fixed delay (slow CI machines)
+  await page.waitForFunction(() => /500/.test((document.querySelector("#returnSum") || {}).innerText || ""), null, { timeout: 5000 }).catch(() => {});
+  const sum = await page.locator("#returnSum").innerText().catch(() => "(no return dialog)");
+  if (!/500/.test(sum)) console.log("  diag: return dialog", JSON.stringify({ hash: await page.evaluate(() => location.hash), open: await page.evaluate(() => !!document.querySelector("#returnForm")), in_km: await page.inputValue("#returnForm [name=in_km]").catch(() => null), sum }));
   ok(/500/.test(sum) && sum.includes((days * 200).toLocaleString("en-US")), `return summary shows km driven (500) and allowance (${days * 200})`);
   await submit("#returnForm"); await page.waitForTimeout(300);
   d = await db();
   const r = d.rentals[0];
+  if (r.status !== "returned") console.log("  diag: return not saved", JSON.stringify({ status: r.status, err: await page.locator("#returnForm .form-err").innerText().catch(() => null), toasts: await page.locator(".toast").allInnerTexts().catch(() => []) }));
   ok(r.status === "returned", "rental returned");
   ok(r.total === days * 30 - 10, `total = ${days * 30} − 10 discount (got ${r.total})`);
   ok(d.payments.some((p) => p.kind === "deposit_applied") && d.payments.some((p) => p.kind === "deposit_out"), "deposit applied to balance and remainder returned");
