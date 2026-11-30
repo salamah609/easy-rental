@@ -21,9 +21,8 @@ def clean(text, strip_indent=False):
 
 delivery = (R / "supabase/pending/20261130000000_notification_delivery.sql").read_text(encoding="utf8")
 delivery = delivery[: delivery.index("-- 4. schedule")]  # the cron job is not needed for the check
-parts = [clean(delivery),
-         clean((R / "supabase/pending/20261201000000_audit_fixes.sql").read_text(encoding="utf8")),
-         clean((R / "supabase/pending/20261202000000_round4.sql").read_text(encoding="utf8"))]
+parts = [clean(delivery)] + [clean(f.read_text(encoding="utf8")) for f in sorted((R / "supabase/pending").glob("*.sql"))
+                               if f.name != "20261130000000_notification_delivery.sql"]  # every pending file, in order
 for i, name in enumerate(["security_and_logic.sql", "analytics.sql", "round4_staff_whatsapp.sql", "round4_phase6.sql"]):
     s = (R / "tests/db" / name).read_text(encoding="utf8")
     if i > 0:  # helper functions are defined once

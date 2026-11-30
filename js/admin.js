@@ -311,7 +311,7 @@ function viewSettings(route) {
     const gps = (data || []).find && (data || []).find((x) => x.provider === "gps_webhook");
     const endpoint = window.EASY_RENTAL_CONFIG.supabaseUrl + "/rest/v1/rpc/gps_ingest";
     const adapter = window.EASY_RENTAL_CONFIG.supabaseUrl + "/functions/v1/gps-adapter";
-    // the provider adapter (supabase/pending/functions/gps-adapter) is shown only once it is deployed
+    // the provider adapter (supabase/functions/gps-adapter) is shown only once it is deployed
     const { data: adapterOn } = ER.hasFeature("gps") ? ER.useAsync("gpsAdapter", async () => {
       try { const r = await fetch(adapter, { method: "GET" }); const j = await r.json().catch(() => ({})); return r.status === 401 && j.error === "missing token"; } catch (e) { return false; }
     }) : { data: false };

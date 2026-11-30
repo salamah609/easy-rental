@@ -22,6 +22,7 @@ function invoiceDoc(inv, plan, settings) {
 }
 
 ER.billingSection = () => {
+  setTimeout(billingReturn, 0);
   const { data, loading } = ER.useAsync("billing", async () => {
     const [plans, settings, invoices] = await Promise.all([
       sb.from("plans").select("*").eq("is_public", true).not("id", "in", "(trial,inactive)").order("sort"),
@@ -89,11 +90,15 @@ ER.forms.billingEmailForm = async (f) => {
   ER.check(await sb.from("companies").update({ billing_email: v }).eq("id", S.company.id)); await ER.refreshCompany(); ER.toast(t("saved"), "ok"); ER.render();
 };
 // returning from Stripe Checkout
-window.addEventListener("hashchange", () => {
-  const q = ER.parseRoute().query; if (!q.billing || !S.company) return;
+// Stripe sends the user back with a full page load (…#/settings/subscription?billing=success|cancelled), so this runs
+// from the subscription page render as well as on in-app hash changes; each return is handled once.
+function billingReturn() {
+  const q = ER.parseRoute().query; if (!q.billing || !S.company || S.billingReturnSeen === location.hash) return;
+  S.billingReturnSeen = location.hash;
   ER.toast(t(q.billing === "success" ? "paymentReceivedActivating" : "paymentCancelled"), q.billing === "success" ? "ok" : "bad");
   if (q.billing === "success") setTimeout(async () => { ER.invalidate("billing"); await ER.refreshCompany(); ER.render(); }, 4000);
-});
+}
+window.addEventListener("hashchange", billingReturn);
 
 // ---------------------------------------------------------------- platform admin console
 ER.adminBillingView = (tab) => {

@@ -12,3 +12,17 @@ revoke execute on function public.create_company(text, text, text, text), public
 grant execute on function public.create_company(text, text, text, text), public.accept_invitation(text, text) to authenticated;
 revoke execute on function private.is_active(uuid) from public;
 grant execute on function private.is_active(uuid) to authenticated;
+
+-- 3. Indexes for foreign keys to user accounts (Supabase performance advisor): only used when a user account is
+--    deleted (ON DELETE SET NULL scans), cheap to keep.
+create index if not exists booking_requests_handled_by_idx on public.booking_requests (handled_by);
+create index if not exists documents_uploaded_by_idx on public.documents (uploaded_by);
+create index if not exists expenses_created_by_idx on public.expenses (created_by);
+create index if not exists expenses_employee_user_idx on public.expenses (employee_user_id);
+create index if not exists inspections_employee_idx on public.inspections (employee_id);
+create index if not exists maintenance_records_created_by_idx on public.maintenance_records (created_by);
+create index if not exists message_log_created_by_idx on public.message_log (created_by);
+create index if not exists payments_created_by_idx on public.payments (created_by);
+create index if not exists payments_voided_by_idx on public.payments (voided_by);
+create index if not exists rental_contracts_generated_by_idx on public.rental_contracts (generated_by);
+create index if not exists vehicle_transfers_created_by_idx on public.vehicle_transfers (created_by);

@@ -1,7 +1,7 @@
 // GPS adapter: provider payload parsing, unit conversion, validation, and the ingest loop (mocked RPC).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePositions, normalize, parseTime, ingest, MAX_POSITIONS } from "../../supabase/pending/functions/gps-adapter/lib.js";
+import { parsePositions, normalize, parseTime, ingest, MAX_POSITIONS } from "../../supabase/functions/gps-adapter/lib.js";
 
 test("Traccar forwarding JSON: knots → km/h, course, fix time, device unique id", () => {
   const raw = JSON.stringify({ position: { deviceId: 7, latitude: 33.8938, longitude: 35.5018, speed: 27, course: 359.6, fixTime: "2026-11-30T08:00:00.000+00:00" },

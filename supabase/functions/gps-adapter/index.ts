@@ -1,4 +1,4 @@
-// PENDING — NOT DEPLOYED. GPS provider adapter (Traccar forwarding, OsmAnd / Traccar Client, generic JSON).
+// DEPLOYED (2026-11-30, v1). GPS provider adapter (Traccar forwarding, OsmAnd / Traccar Client, generic JSON).
 // Deploy with JWT verification OFF (trackers cannot send a Supabase JWT); every position is authenticated by the
 // company's GPS webhook token inside public.gps_ingest (Settings → Integrations → GPS):
 //   supabase functions deploy gps-adapter --no-verify-jwt
@@ -24,7 +24,8 @@ Deno.serve(async (req) => {
   const parsed = parsePositions({ format: url.searchParams.get("format") || "generic", query, raw, contentType: req.headers.get("content-type") || "" });
   if ("error" in parsed && parsed.error) return json({ error: parsed.error }, 400);
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false } });
-  const res = await ingest(parsed.positions, token, (name: string, args: Record<string, unknown>) => db.rpc(name, args));
+  const positions = parsed.positions ?? [], errors = parsed.errors ?? [];
+  const res = await ingest(positions, token, (name: string, args: Record<string, unknown>) => db.rpc(name, args));
   if (res.error) return json({ error: res.error }, res.status);
-  return json({ accepted: res.accepted, unknown_device: res.unknown_device, rejected: res.rejected + parsed.errors.length, errors: parsed.errors.slice(0, 10) });
+  return json({ accepted: res.accepted, unknown_device: res.unknown_device, rejected: res.rejected + errors.length, errors: errors.slice(0, 10) });
 });

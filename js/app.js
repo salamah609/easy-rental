@@ -215,6 +215,10 @@ ER.render = () => {
   ER._lastRoute = location.hash;
   const v = ER.views[S.route.name]; if (v && v.after) try { v.after(S.route); } catch (e) { console.error(e); }
   if (ER.mountMaps) ER.mountMaps().catch((e) => console.warn(e));
+  // horizontal menus on phones (settings, tabs): keep the current item visible
+  for (const el of document.querySelectorAll(".settings-nav a.on, .subtabs a.on")) {
+    const bar = el.parentElement; if (bar && bar.scrollWidth > bar.clientWidth) el.scrollIntoView({ block: "nearest", inline: "center" });
+  }
 };
 
 Object.assign(ER.actions, {

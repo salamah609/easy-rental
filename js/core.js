@@ -335,7 +335,7 @@ ER.confirm = ({ title, message, danger = false, confirmText, reason = false, rea
     ${reason ? `<label class="f"><span>${esc(reasonLabel || t("reason"))} <b class="req">*</b></span><textarea id="cfReason" maxlength="500" required></textarea></label>` : ""}
     <div class="row end"><button class="btn sec" data-act="confirmNo">${ER.tt("cancel")}</button>
     <button class="btn ${danger ? "danger" : ""}" data-act="confirmYes">${esc(confirmText || t("confirm"))}</button></div></div></div>`;
-  setTimeout(() => ($("#cfReason") || $("#confirmRoot [data-act=confirmYes]")).focus(), 30);
+  setTimeout(() => { const el = $("#cfReason") || $("#confirmRoot [data-act=confirmYes]"); if (el) el.focus(); }, 30); // the dialog may already be closed
 });
 function closeConfirm(v) { $("#confirmRoot").innerHTML = ""; const r = confirmResolve; confirmResolve = null; if (r) r(v); }
 

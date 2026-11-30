@@ -327,6 +327,10 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(inv.status === "paid" && inv.paid_note === "TRX-1" && d.companies[0].plan === "professional" && Date.parse(d.companies[0].subscription_ends_at) > Date.now() + 360 * 864e5, "marking paid activates the plan for a year");
   await go("settings/subscription"); await page.waitForTimeout(300); await noRawKeys("subscription");
   ok(!(await page.locator("button[data-act=payByCard]").count()), "no open invoice after payment");
+  // returning from Stripe Checkout is a full page load: the result must still be shown
+  // (simulated without reloading: a reload would reset the in-memory test database; the page-render path is the one used after a full load)
+  await go("settings/subscription?billing=cancelled"); await page.evaluate(() => { window.ER.S.billingReturnSeen = null; window.ER.render(); }); await page.waitForTimeout(400);
+  ok(/Payment cancelled|تم إلغاء الدفع/.test(await page.locator("#toast").innerText().catch(() => "")), "return from card checkout (full page load) is reported");
   // put the company back on the trial plan for the rest of the run
   await page.evaluate(async () => { Object.assign(window.__db.companies[0], { plan: "trial", subscription_ends_at: null }); await window.ER.reload(); });
 
@@ -455,13 +459,21 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   console.log("mobile");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.click("[data-act=lang]"); await page.waitForTimeout(200);
-  for (const rt of ["dashboard", "vehicles", "vehicles/" + carId, "rentals/" + rid, "calendar", "finance/overview", "reports/vehicles", "settings/company", "customers"]) {
+  for (const rt of ["dashboard", "vehicles", "vehicles/" + carId, "rentals/" + rid, "calendar", "finance/overview", "reports/vehicles", "settings/company", "customers",
+    "tracking", "vehicles/" + carId + "/gps", "rentals/" + rid + "/payments", "rentals/" + rid + "/contract", "finance/installments", "finance/credits",
+    "settings/subscription", "settings/integrations", "team/members", "admin", "admin/invoices", "admin/plans", "admin/platform", "notifications"]) {
     await go(rt);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(over <= 1, `mobile ${rt}: no horizontal scroll (overflow ${over}px)`);
+    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
+    ok(squeezed === 0, `mobile ${rt}: menu labels not squeezed (${squeezed})`);
+    const active = await page.evaluate(() => { const a = document.querySelector(".settings-nav a.on, .subtabs a.on"); if (!a) return true;
+      const b = a.getBoundingClientRect(), p = a.parentElement.getBoundingClientRect(); return b.left >= p.left - 1 && b.right <= p.right + 1; });
+    ok(active, `mobile ${rt}: current menu item visible`);
   }
   ok(await page.locator(".bottom-nav").isVisible(), "bottom navigation visible on mobile");
-  if (SHOTS) for (const [n, rt] of [["mobile-dashboard-ar", "dashboard"], ["mobile-rental-ar", "rentals/" + rid], ["mobile-calendar-ar", "calendar"]]) { await go(rt); await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, n + ".png") }); }
+  if (SHOTS) for (const [n, rt] of [["mobile-dashboard-ar", "dashboard"], ["mobile-rental-ar", "rentals/" + rid], ["mobile-calendar-ar", "calendar"],
+    ["mobile-tracking", "tracking"], ["mobile-subscription", "settings/subscription"], ["mobile-payments", "rentals/" + rid + "/payments"], ["mobile-admin-plans", "admin/plans"]]) { await go(rt); await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, n + ".png") }); }
 
   // ---- public booking page
   console.log("public booking");

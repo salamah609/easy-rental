@@ -27,7 +27,6 @@ Deno.serve(async (req) => {
 
   // membership + permission check through RLS: only staff who can see bookings or customers may message customers
   // (audit fix: previously any member, e.g. maintenance staff, could send through the company's account).
-  // NOTE: this version must be redeployed; the deployed v1 does not have the permission check yet.
   const { data: m } = await userClient.from("memberships").select("role").eq("company_id", company_id).eq("user_id", user.id).maybeSingle();
   if (!m) return json({ error: "forbidden" }, 403);
   if (m.role !== "owner") {
@@ -37,9 +36,14 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const { data: feat } = await admin.from("companies").select("plan, plans(features)").eq("id", company_id).single();
+  const { data: feat } = await admin.from("companies").select("plan, trial_ends_at, subscription_ends_at, plans(features)").eq("id", company_id).single();
   // deno-lint-ignore no-explicit-any
-  if (!((feat as any)?.plans?.features ?? []).includes("whatsapp_api")) return json({ error: "feature not in plan" }, 403);
+  const co = feat as any, now = Date.now();
+  // same rule as private.is_active: not inactive, trial not expired, subscription not ended
+  const active = co && co.plan !== "inactive" && (co.plan !== "trial" || Date.parse(co.trial_ends_at) > now)
+    && (!co.subscription_ends_at || Date.parse(co.subscription_ends_at) > now);
+  if (!active) return json({ error: "subscription inactive" }, 402);
+  if (!(co?.plans?.features ?? []).includes("whatsapp_api")) return json({ error: "feature not in plan" }, 403);
   const { data: cred } = await admin.rpc("integration_secret", { p_company: company_id, p_provider: "whatsapp_cloud" });
   const c = Array.isArray(cred) ? cred[0] : cred;
   if (!c?.secret || !c?.config?.phone_number_id) return json({ error: "WhatsApp Cloud API is not configured" }, 412);
