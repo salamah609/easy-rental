@@ -32,7 +32,12 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR/.test(m.text())) errors.push("console: " + m.text()); });
   page.on("dialog", (d) => d.dismiss());
-  const go = async (hash) => { await page.goto(base + "#/" + hash); await page.waitForTimeout(250); };
+  // navigate and wait until the app has really switched to that route (a late hashchange would otherwise close a dialog opened right after)
+  const go = async (hash) => {
+    await page.goto(base + "#/" + hash);
+    await page.waitForFunction((h) => location.hash === "#/" + h && window.ER && window.ER.S.route && window.ER._lastRoute === location.hash, hash, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(250);
+  };
   const mainText = () => page.locator("main").innerText();
   const noRawKeys = async (label) => {
     const txt = await mainText();
@@ -41,14 +46,15 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
     ok(!/undefined|\[object Object\]|NaN/.test(txt), `${label}: undefined/NaN text`);
   };
   // submit and wait for the outcome (dialog closed, error shown, or page form re-rendered) instead of a fixed delay
+  // (page forms too: waits until the app's submit handler for this click has finished — ER.submits / ER.submitsBusy)
   const submit = async (formSel) => {
+    const before = await page.evaluate(() => window.ER.submits || 0);
     await page.click(`${formSel} button[type=submit]`);
-    await page.waitForFunction((sel) => { const f = document.querySelector(sel); const b = f && f.querySelector("button[type=submit]");
-      return !f || !f.closest("#modalRoot") || (f.querySelector(".form-err") && !f.querySelector(".form-err").classList.contains("hidden")) || (b && !b.disabled && !f.closest("#modalRoot")); },
-      formSel, { timeout: 10000 }).catch(() => {});
-    await page.waitForTimeout(150);
+    await page.waitForFunction((n) => (window.ER.submits || 0) > n && !window.ER.submitsBusy, before, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(150); // navigation / re-render after the save
   };
 
+  if (process.env.CPU_THROTTLE) { const cdp = await ctx.newCDPSession(page); await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.CPU_THROTTLE) }); } // simulate a slow CI machine
   await page.goto(base); await page.waitForSelector(".layout", { timeout: 8000 });
   ok(await page.locator(".sidebar").isVisible(), "sidebar visible on desktop");
   ok((await page.getAttribute("html", "dir")) === "rtl", "Arabic is RTL by default");
@@ -71,6 +77,11 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   const db = () => page.evaluate(() => window.__db);
   let d = await db();
   ok(d.cars.length === 1 && d.cars[0].plate === "B 123456", "vehicle saved");
+  if (d.cars.length !== 1) { // diagnostics, then stop cleanly instead of crashing on undefined
+    console.log("vehicle not saved: url=" + page.url() + " dialog=" + await page.evaluate(() => !!document.querySelector("#modalRoot #carForm"))
+      + " formError=" + JSON.stringify(await page.evaluate(() => (document.querySelector("#carForm .form-err") || {}).textContent || "")) + " jsErrors=" + JSON.stringify(errors));
+    throw new Error("vehicle workflow could not start");
+  }
   ok(d.car_insurances.length === 1, "mandatory CP insurance saved with vehicle");
   ok(/vehicles\//.test(page.url()), "navigates to vehicle profile");
   ok(/القيمة الدفترية/.test(await mainText()), "depreciation shown on profile");

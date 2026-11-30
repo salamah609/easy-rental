@@ -449,8 +449,9 @@ document.addEventListener("submit", async (e) => {
   const f = e.target; const fn = ER.forms[f.id]; if (!fn) return;
   e.preventDefault();
   const btn = f.querySelector("button[type=submit]"); if (btn) btn.disabled = true;
+  ER.submits = (ER.submits || 0) + 1; ER.submitsBusy = (ER.submitsBusy || 0) + 1; // lets tests wait for the outcome
   try { await fn(f); } catch (err) { const box = f.querySelector(".form-err"); if (box) { box.textContent = ER.errMsg(err); box.classList.remove("hidden"); } ER.fail(err); }
-  finally { if (btn && btn.isConnected) btn.disabled = false; }
+  finally { ER.submitsBusy--; if (btn && btn.isConnected) btn.disabled = false; }
 });
 document.addEventListener("change", async (e) => {
   const el = e.target;
