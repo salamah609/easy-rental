@@ -65,7 +65,7 @@ ER.forms.rentalFilter = (f) => { const fd = new FormData(f); const r = S.route.q
 ER.actions.openRental = (el) => ER.go("rentals/" + el.dataset.id);
 
 // ---------------------------------------------------------------- booking form (create / edit)
-function customerOptions(selected) {
+function customerOptions(_selected) {
   return [["", t("selectCustomer")], ["__new", "＋ " + t("newCustomer")], ...S.customers.map((c) => [c.id, `${c.name}${c.phone ? " — " + c.phone : ""}${c.blacklisted ? " ⛔" : ""}`])];
 }
 function rentalForm(pre) {

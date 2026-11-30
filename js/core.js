@@ -50,7 +50,6 @@ ER.fmtNum = fmtNum;
 ER.money = (n, cur) => `<span class="money" dir="ltr">${esc(cur && cur !== ER.baseCur() ? cur : ER.curSymbol())} ${fmtNum(n)}</span>`;
 ER.moneyText = (n, cur) => `${cur && cur !== ER.baseCur() ? cur : ER.curSymbol()} ${fmtNum(n)}`;
 
-const pad = (n) => String(n).padStart(2, "0");
 // All dates/times are shown and entered in the company's time zone (default Asia/Beirut), not the browser's,
 // so every user sees the same office times and day boundaries match the server's reports.
 ER.tz = () => (S.company && S.company.timezone) || "Asia/Beirut";
@@ -278,7 +277,7 @@ ER.field = (label, input, opts = {}) => `<label class="f ${opts.cls || ""}"><spa
 ER.select = (name, options, value, attrs = "") => `<select name="${name}" ${attrs}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 ER.tabsBar = (tabs, current, base) => `<nav class="subtabs" role="tablist">${tabs.map(([k, l]) => `<a role="tab" aria-selected="${k === current}" class="${k === current ? "on" : ""}" href="${ER.href(base + "/" + k)}">${esc(l)}</a>`).join("")}</nav>`;
 ER.segm = (act, options, current) => `<div class="seg" role="group">${options.map(([v, l]) => `<button type="button" class="${v === current ? "on" : ""}" aria-pressed="${v === current}" data-act="${act}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>`;
-ER.carOptions = (selected, filter) => S.cars.filter((c) => (!filter || filter(c))).map((c) => [c.id, `${ER.carName(c)} — ${c.plate}`]);
+ER.carOptions = (_selected, filter) => S.cars.filter((c) => (!filter || filter(c))).map((c) => [c.id, `${ER.carName(c)} — ${c.plate}`]);
 
 // ---- data table: client-side search, sort, pagination
 // cols: [{ key, label, render(row) -> html, sort: (row) => value, cls }]

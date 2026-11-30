@@ -108,7 +108,6 @@ function kv(pairs) { return `<dl class="kv">${pairs.filter((p) => p).map(([k, v]
 ER.kv = kv;
 
 function carOverview(c) {
-  const st = settings();
   const dep = calc.depreciation({ price: c.purchase_price, purchaseDate: c.purchase_date, method: c.depreciation_method, ratePct: c.depreciation_rate,
     lifeYears: c.useful_life_years, salvage: c.salvage_value, asOf: new Date() });
   const canStats = ER.canAny("reports.view", "finance.view");

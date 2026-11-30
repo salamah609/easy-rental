@@ -9,7 +9,9 @@
     "test:live": "node tests/e2e/live.js",
     "test:a11y": "node tests/e2e/a11y.js",
     "test:db": "tests/db/local/run.sh --pending",
-    "test:functions": "scripts/check_functions.sh"
+    "test:functions": "scripts/check_functions.sh",
+    "lint": "deno lint --rules-exclude=no-window,no-window-prefix,require-await,no-control-regex,prefer-const js/ sw.js",
+    "build": "scripts/check_build.sh"
   },
   "devDependencies": {
     "axe-core": "^4.10.2",

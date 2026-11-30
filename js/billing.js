@@ -2,7 +2,7 @@
 // Active when the server has subscription_invoices (S.capabilities.billing).
 (() => {
 "use strict";
-const ER = window.ER, S = ER.S, sb = ER.sb, t = ER.t, tt = ER.tt, esc = ER.esc, num = ER.num;
+const ER = window.ER, S = ER.S, sb = ER.sb, t = ER.t, tt = ER.tt, esc = ER.esc;
 const FEATURES = ["reports", "online_booking", "whatsapp_api", "gps", "multi_branch"];
 const INV_BADGE = { open: "due", paid: "ok", void: "cancelled", failed: "expired" };
 ER.redirect = (url) => { location.href = url; }; // replaced in tests

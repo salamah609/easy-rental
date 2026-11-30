@@ -21,7 +21,6 @@ let L = "ar", co = null, state = { from: null, to: null, cars: [], car: null, lo
 const t = (k) => T[L][k] || T.en[k] || k;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = (s) => document.querySelector(s);
-const pad = (n) => String(n).padStart(2, "0");
 // times on this page are the rental office's local time (company time zone)
 const tz = () => (co && co.timezone) || "Asia/Beirut";
 const local = (d) => { const p = calc.zonedParts(d, tz()); return `${p.date}T${p.time}`; };

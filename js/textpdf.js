@@ -112,7 +112,7 @@ const stripControls = (s) => String(s).replace(/[⁦-⁩‎‏]/g, "");
 function wrap(text, maxW, measure) {
   const lines = [];
   for (const para of String(text ?? "").split(/\r?\n/)) {
-    const words = para.split(/ +/).filter((w, i, a) => w || a.length === 1);
+    const words = para.split(/ +/).filter((w, _i, a) => w || a.length === 1);
     let cur = "";
     for (let w of words) {
       const cand = cur ? cur + " " + w : w;
@@ -188,7 +188,7 @@ async function render(model, env) {
     if (!key || !env.images || !env.images[key]) return null;
     if (!(key in embedded)) {
       const im = env.images[key];
-      try { embedded[key] = im.type === "png" ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); } catch (e) { embedded[key] = null; }
+      try { embedded[key] = im.type === "png" ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes); } catch { embedded[key] = null; }
     }
     return embedded[key];
   };

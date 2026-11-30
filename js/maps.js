@@ -19,11 +19,11 @@ ER.loadLeaflet = () => leaflet || (leaflet = new Promise((res, rej) => {
 ER.mapBox = (spec, cls = "") => `<div class="map ${cls}" role="region" aria-label="${tt("map")}" data-map="${esc(JSON.stringify(spec))}"><p class="muted small map-loading">${tt("loading")}</p></div>`;
 ER.mountMaps = async () => {
   const els = ER.$$(".map[data-map]:not([data-mounted])"); if (!els.length) return;
-  let L; try { L = await ER.loadLeaflet(); } catch (e) { els.forEach((el) => { el.innerHTML = `<p class="muted small">${tt("mapUnavailable")}</p>`; }); return; }
+  let L; try { L = await ER.loadLeaflet(); } catch { els.forEach((el) => { el.innerHTML = `<p class="muted small">${tt("mapUnavailable")}</p>`; }); return; }
   for (const el of els) {
     if (!el.isConnected || el.dataset.mounted) continue;
     el.dataset.mounted = "1"; el.innerHTML = "";
-    let spec; try { spec = JSON.parse(el.dataset.map); } catch (e) { continue; }
+    let spec; try { spec = JSON.parse(el.dataset.map); } catch { continue; }
     const map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);

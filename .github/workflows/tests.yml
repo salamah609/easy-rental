@@ -16,12 +16,15 @@ jobs:
           node-version: 22
       - run: npm ci || npm install
       - run: npm install --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - run: npm run build
       - run: npm test
       - run: node tests/e2e/smoke.js
       - run: node tests/e2e/a11y.js
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6
+      - name: Lint
+        run: npm run lint
       - name: Edge Functions type check
         run: scripts/check_functions.sh
       - name: Database twin (all migrations + pending install + data preservation + all DB suites)

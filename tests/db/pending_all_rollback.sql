@@ -1201,5 +1201,142 @@ update public.rentals set return_due_at = now() - interval '1 hour' where id = r
 perform private.refresh_company_notifications(ca);
 perform pg_temp.ok(exists (select 1 from public.notifications where company_id = ca and type = 'rental_overdue' and resolved_at is null), 'existing rental_overdue alert still generated');
 end $$;
+create or replace function pg_temp.as_anon() returns void language plpgsql as $$
+begin execute 'reset role'; perform set_config('request.jwt.claims', '{"role":"anon"}', true); execute 'set local role anon'; end $$;
+create or replace function pg_temp.refused(stmt text) returns boolean language plpgsql as $$
+declare n bigint;
+begin
+execute stmt; get diagnostics n = row_count; return n = 0;
+exception when others then return true;
+end $$;
+do $$
+declare
+uo uuid := gen_random_uuid(); um uuid := gen_random_uuid(); ux uuid := gen_random_uuid(); usa uuid := gen_random_uuid();
+ca uuid; cx uuid; car uuid; cu uuid; r uuid; inv uuid; t text; ok_dummy_bool boolean;
+begin
+insert into auth.users (id, email, aud, role, instance_id) select u, u || '@test.local', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'
+from unnest(array[uo, um, ux, usa]) u;
+insert into public.platform_admins (user_id) values (usa);
+perform pg_temp.as_user(uo); ca := public.create_company('Sec A', '$', 'en', 'Owner A');
+perform pg_temp.as_user(ux); cx := public.create_company('Sec X', '$', 'en', 'Owner X');
+perform pg_temp.as_admin();
+insert into public.memberships (company_id, user_id, role, display_name) values (ca, um, 'manager', 'Manager');
+update public.plans set price_monthly = 49 where id = 'professional';
+perform pg_temp.as_user(uo);
+insert into public.cars (company_id, name, plate, daily_rate) values (ca, 'Kia', 'SEC-1', 30) returning id into car;
+insert into public.customers (company_id, name, phone) values (ca, 'Private Customer', '+961 1') returning id into cu;
+insert into public.rentals (company_id, car_id, customer_id, customer_name, status, pickup_at, return_due_at, start_date, due_date, daily_rate, rental_amount, created_by)
+values (ca, car, cu, 'Private Customer', 'active', now(), now() + interval '2 days', current_date, current_date, 30, 60, uo) returning id into r;
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'payment', 'cash', 40);
+insert into public.expenses (company_id, category, amount, method, expense_date, created_by) values (ca, 'cleaning', 10, 'cash', current_date, uo);
+inv := public.request_subscription(ca, 'professional', 'monthly');
+foreach t in array array[uo::text, um::text, ux::text] loop
+perform pg_temp.as_user(t::uuid);
+perform pg_temp.ok(pg_temp.refused(format('insert into public.platform_admins (user_id) values (%L)', t)), 'tenant user cannot make themselves Super Admin');
+perform pg_temp.ok(not private.is_platform_admin(), 'tenant user is not Super Admin');
+perform pg_temp.ok(pg_temp.refused(format('delete from public.platform_admins where user_id = %L', usa)), 'tenant user cannot remove a Super Admin');
+end loop;
+perform pg_temp.as_user(uo);
+perform pg_temp.ok(pg_temp.refused('select public.admin_companies()'), 'owner cannot list all companies');
+perform pg_temp.ok(pg_temp.refused(format('select public.admin_set_plan(%L, %L, null, null)', ca, 'enterprise')), 'owner cannot set own plan');
+perform pg_temp.ok(pg_temp.refused(format('select public.admin_mark_invoice_paid(%L, %L)', inv, 'fake')), 'owner cannot mark own invoice paid');
+perform pg_temp.ok(pg_temp.refused($q$select public.admin_update_plan('professional', 0, 0, 'USD', null, null, null, array['gps'])$q$), 'owner cannot change plan prices');
+perform pg_temp.ok(pg_temp.refused($q$select public.admin_update_platform_settings(true, 'x', 'x')$q$), 'owner cannot change platform settings');
+perform pg_temp.ok(pg_temp.refused(format($q$select public.billing_record_payment('stripe', 'evt_x', 'checkout.session.completed', %L, 'cs_x', '{}')$q$, inv)), 'owner cannot fake a card payment webhook');
+perform pg_temp.ok(pg_temp.refused(format('update public.companies set plan = %L where id = %L', 'enterprise', ca)), 'owner cannot change plan directly');
+perform pg_temp.ok(pg_temp.refused(format('update public.companies set subscription_ends_at = now() + interval ''10 years'' where id = %L', ca)), 'owner cannot extend subscription');
+perform pg_temp.ok(pg_temp.refused(format('update public.companies set trial_ends_at = now() + interval ''10 years'' where id = %L', ca)), 'owner cannot extend trial');
+perform pg_temp.ok(pg_temp.refused(format('update public.subscription_invoices set status = %L where id = %L', 'paid', inv)), 'owner cannot mark invoice paid directly');
+perform pg_temp.ok(pg_temp.refused(format('insert into public.subscription_invoices (company_id, plan_id, cycle, amount, currency, status) values (%L, %L, %L, 0, %L, %L)', ca, 'enterprise', 'yearly', 'USD', 'paid')), 'owner cannot create a paid invoice');
+perform pg_temp.ok(pg_temp.refused($q$update public.plans set price_monthly = 0 where id = 'professional'$q$), 'owner cannot edit plans');
+perform pg_temp.as_admin();
+perform pg_temp.ok((select plan from public.companies where id = ca) = 'trial', 'plan unchanged after tampering attempts');
+perform pg_temp.as_user(um);
+perform pg_temp.ok(pg_temp.refused(format('update public.memberships set role = %L where company_id = %L and user_id = %L', 'owner', ca, um)), 'manager cannot promote themselves');
+perform pg_temp.ok(pg_temp.refused(format('update public.memberships set role = %L where company_id = %L and user_id = %L', 'manager', ca, uo)), 'manager cannot demote the owner');
+perform pg_temp.ok(pg_temp.refused(format('delete from public.memberships where company_id = %L and user_id = %L', ca, uo)), 'manager cannot remove the owner');
+perform pg_temp.ok(pg_temp.refused(format('insert into public.invitations (company_id, role) values (%L, %L)', ca, 'owner')), 'manager cannot invite a new owner');
+perform pg_temp.ok(pg_temp.refused(format('insert into public.role_permissions (company_id, role, permission) values (%L, %L, %L)', ca, 'manager', 'settings.manage')), 'manager cannot grant permissions');
+perform pg_temp.ok(pg_temp.refused(format('insert into public.memberships (company_id, user_id, role) values (%L, %L, %L)', cx, um, 'owner')), 'user cannot join another company');
+perform pg_temp.as_user(ux);
+foreach t in array array['cars', 'customers', 'rentals', 'payments', 'expenses', 'car_insurances', 'rental_installments', 'subscription_invoices',
+'memberships', 'notifications', 'audit_log', 'documents', 'inspections', 'rental_contracts', 'vehicle_locations', 'branches'] loop
+execute format('select count(*) = 0 from public.%I where company_id = %L', t, ca) into strict ok_dummy_bool;
+perform pg_temp.ok(ok_dummy_bool, 'other tenant cannot read company A ' || t);
+end loop;
+perform pg_temp.ok(pg_temp.refused(format('update public.rentals set total = 0 where id = %L', r)), 'other tenant cannot change company A booking');
+perform pg_temp.ok(pg_temp.refused(format('delete from public.customers where id = %L', cu)), 'other tenant cannot delete company A customer');
+perform pg_temp.ok(pg_temp.refused(format('select public.finance_summary(%L, current_date - 30, current_date)', ca)), 'other tenant cannot read company A finances');
+perform pg_temp.as_anon();
+foreach t in array array['companies', 'cars', 'customers', 'rentals', 'payments', 'expenses', 'memberships', 'platform_admins', 'subscription_invoices'] loop
+begin execute format('select count(*) = 0 from public.%I', t) into strict ok_dummy_bool; exception when others then ok_dummy_bool := true; end;
+perform pg_temp.ok(ok_dummy_bool, 'anon reads nothing from ' || t);
+end loop;
+perform pg_temp.ok(pg_temp.refused($q$select public.create_company('Anon Co')$q$), 'anon cannot create a company');
+perform pg_temp.ok(pg_temp.refused('select public.admin_companies()'), 'anon cannot call admin functions');
+perform pg_temp.ok(pg_temp.refused(format($q$select public.request_subscription(%L, 'professional', 'monthly')$q$, ca)), 'anon cannot request a subscription');
+perform pg_temp.as_admin();
+perform pg_temp.ok(not pg_temp.refused(format('insert into public.platform_admins (user_id) values (%L)', uo)), 'control: database admin can add a Super Admin');
+delete from public.platform_admins where user_id = uo;
+perform pg_temp.ok(not pg_temp.refused(format('update public.companies set plan = plan where id = %L', ca)), 'control: plan update statement is valid');
+perform pg_temp.ok(not pg_temp.refused(format('update public.subscription_invoices set paid_note = paid_note where id = %L', inv)), 'control: invoice update statement is valid');
+perform pg_temp.as_user(uo);
+perform pg_temp.ok(not pg_temp.refused(format('update public.memberships set role = %L where company_id = %L and user_id = %L', 'receptionist', ca, um)), 'control: owner can change a manager role');
+perform pg_temp.ok(not pg_temp.refused(format('insert into public.invitations (company_id, role) values (%L, %L)', ca, 'staff')), 'control: owner can invite staff');
+perform pg_temp.ok(not pg_temp.refused(format('update public.rentals set notes = %L where id = %L', 'ok', r)), 'control: owner can edit own booking');
+perform pg_temp.ok((select count(*) from public.customers where company_id = ca) = 1, 'control: owner reads own customers');
+perform pg_temp.ok(not pg_temp.refused(format('select public.finance_summary(%L, current_date - 30, current_date)', ca)), 'control: owner reads own finances');
+perform pg_temp.as_user(usa);
+perform pg_temp.ok((select count(*) from public.admin_companies()) >= 2, 'Super Admin lists companies');
+perform public.admin_mark_invoice_paid(inv, 'TRX');
+perform pg_temp.as_admin();
+perform pg_temp.ok((select plan from public.companies where id = ca) = 'professional', 'Super Admin activates a paid plan');
+end $$;
+do $$
+declare u uuid := gen_random_uuid(); ca uuid; car uuid; r uuid; p uuid; failed boolean; fs jsonb; rr public.rentals;
+begin
+insert into auth.users (id, email, aud, role, instance_id) values (u, u || '@test.local', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
+perform pg_temp.as_user(u); ca := public.create_company('Ledger Co', '$', 'en', 'Owner');
+insert into public.cars (company_id, name, plate, daily_rate, km_per_day, extra_km_rate) values (ca, 'Kia', 'LED-1', 50, 200, 0.25) returning id into car;
+insert into public.rentals (company_id, car_id, customer_name, status, pickup_at, return_due_at, start_date, due_date, daily_rate, rental_amount, deposit, km_per_day, extra_km_rate, out_km, created_by)
+values (ca, car, 'Client', 'active', now() - interval '3 days', now() - interval '1 hour', current_date, current_date, 50, 150, 200, 200, 0.25, 10000, u) returning id into r;
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'payment', 'cash', 100);
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'refund', 'cash', 30);
+select * into rr from public.rentals where id = r;
+perform pg_temp.ok(rr.paid_total = 70, 'paid 100, refunded 30 -> paid_total 70');
+begin insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'refund', 'cash', 100); failed := false;
+exception when others then failed := sqlerrm like '%exceeds the amount paid%'; end;
+perform pg_temp.ok(failed, 'refund larger than what was paid is refused');
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'deposit_in', 'cash', 200);
+select * into rr from public.rentals where id = r;
+perform pg_temp.ok(rr.deposit_held = 200 and rr.paid_total = 70, 'deposit held separately (not revenue)');
+begin insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'deposit_out', 'cash', 250); failed := false;
+exception when others then failed := sqlerrm like '%exceeds the deposit held%'; end;
+perform pg_temp.ok(failed, 'returning more deposit than held is refused');
+update public.rentals set status = 'returned', actual_return_at = now(), in_km = 10800, extra_km_charge = 50, total = 200 where id = r;
+select * into rr from public.rentals where id = r;
+perform pg_temp.ok(rr.total = 200 and rr.extra_km_charge = 50, 'excess mileage charge stored with the return (150 + 50)');
+perform pg_temp.ok(rr.total - rr.paid_total = 130, 'outstanding balance 200 - 70 = 130');
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'deposit_applied', 'cash', 130);
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'deposit_out', 'cash', 70) returning id into p;
+select * into rr from public.rentals where id = r;
+perform pg_temp.ok(rr.paid_total = 200 and rr.deposit_held = 0, 'deposit applied to the balance and the rest returned: settled');
+begin update public.payments set amount = 1 where id = p; failed := false; exception when others then failed := true; end;
+perform pg_temp.ok(failed, 'payment amounts cannot be edited');
+begin update public.payments set voided_at = now() where id = p; failed := false; exception when others then failed := sqlerrm like '%reason%'; end;
+perform pg_temp.ok(failed, 'void without a reason is refused');
+update public.payments set voided_at = now(), void_reason = 'entered twice' where id = p;
+select * into rr from public.rentals where id = r;
+perform pg_temp.ok(rr.deposit_held = 70, 'voided deposit return restores the held deposit');
+begin delete from public.payments where id = p; failed := (select count(*) from public.payments where id = p) = 1; exception when others then failed := true; end;
+perform pg_temp.ok(failed, 'payments cannot be deleted');
+insert into public.expenses (company_id, car_id, category, amount, method, expense_date, created_by) values (ca, car, 'maintenance', 40, 'cash', current_date, u);
+fs := public.finance_summary(ca, current_date - 7, current_date);
+perform pg_temp.ok((fs->>'revenue_earned')::numeric = 200, 'revenue earned = rental total 200');
+perform pg_temp.ok((fs->>'refunds')::numeric = 30, 'refunds reported 30');
+perform pg_temp.ok((fs->>'collected')::numeric = 70, 'collected = payments - refunds = 70');
+perform pg_temp.ok((fs->>'expenses')::numeric = 40 and (fs->>'net_profit')::numeric = 160, 'profit = revenue 200 - expenses 40 = 160');
+perform pg_temp.ok((fs->>'deposits_held')::numeric = 70, 'deposits held 70 (not counted as revenue)');
+end $$;
 select 'all pending SQL applied in order; all database suites passed (rolled back)' as result;
 rollback;

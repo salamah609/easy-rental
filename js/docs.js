@@ -114,7 +114,7 @@ ER.inspectionPanel = (r) => {
 };
 
 // PDF inspection report with photos embedded
-ER.actions.inspPdf = async (el, e) => {
+ER.actions.inspPdf = async (el) => {
   const r = ER.check(await sb.from("rentals").select("*").eq("id", el.dataset.id).single());
   const rows = ER.check(await sb.from("inspections").select("*").eq("rental_id", r.id));
   const urls = await ER.signedUrls(rows.flatMap((x) => x.photos || []));
@@ -172,7 +172,7 @@ async function imageBytes(src) {
     else { const r = await fetch(src); if (!r.ok) return null; bytes = new Uint8Array(await r.arrayBuffer()); }
     const type = bytes[0] === 0x89 && bytes[1] === 0x50 ? "png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? "jpg" : null;
     return type ? { bytes, type } : null;
-  } catch (e) { return null; }
+  } catch { return null; }
 }
 ER.saveBlob = (blob, filename) => { // replaced in tests
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove();

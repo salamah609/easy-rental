@@ -495,6 +495,17 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
     ok(active, `mobile ${rt}: current menu item visible`);
   }
   ok(await page.locator(".bottom-nav").isVisible(), "bottom navigation visible on mobile");
+  // tablet (portrait iPad-size): same layout checks on the main screens
+  await page.setViewportSize({ width: 820, height: 1180 });
+  for (const rt of ["dashboard", "vehicles", "vehicles/" + carId, "rentals", "rentals/" + rid + "/payments", "calendar", "customers", "finance/overview",
+    "tracking", "settings/subscription", "team/members", "admin/plans"]) {
+    await go(rt);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(over <= 1, `tablet ${rt}: no horizontal scroll (overflow ${over}px)`);
+    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
+    ok(squeezed === 0, `tablet ${rt}: menu labels not squeezed`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   if (SHOTS) for (const [n, rt] of [["mobile-dashboard-ar", "dashboard"], ["mobile-rental-ar", "rentals/" + rid], ["mobile-calendar-ar", "calendar"],
     ["mobile-tracking", "tracking"], ["mobile-subscription", "settings/subscription"], ["mobile-payments", "rentals/" + rid + "/payments"], ["mobile-admin-plans", "admin/plans"]]) { await go(rt); await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, n + ".png") }); }
 
