@@ -339,6 +339,15 @@ const D = {
   memberPhoneHint: ["Changing a colleague's number turns off their WhatsApp alerts until they agree again.", "تغيير رقم زميل يوقف تنبيهات واتساب له حتى يوافق من جديد."],
   invalidPhone: ["Enter a valid phone number", "أدخل رقم هاتف صحيحاً"], phoneRequiredForWa: ["Add your mobile number to receive WhatsApp alerts", "أضف رقم هاتفك لاستلام تنبيهات واتساب"],
   msg_staff_alert: ["Staff alerts", "تنبيهات الموظفين"],
+  // GPS tracking (round 4)
+  nav_tracking: ["Live tracking", "التتبع المباشر"], map: ["Map", "الخريطة"], mapUnavailable: ["The map could not be loaded (offline?)", "تعذر تحميل الخريطة (لا يوجد اتصال؟)"],
+  justNow: ["just now", "الآن"], minutesAgo: ["{n} min ago", "منذ {n} د"], hoursAgo: ["{n} h ago", "منذ {n} س"], daysAgo: ["{n} days ago", "منذ {n} يوم"],
+  gpsNoTrackedCars: ["No vehicle has a GPS device yet. Add the device ID on the vehicle and connect your tracker in Settings → Integrations.", "لا توجد سيارة مزودة بجهاز تتبع بعد. أضف معرف الجهاز في صفحة السيارة واربط جهاز التتبع من الإعدادات ← التكاملات."],
+  trackedVehicles: ["Tracked vehicles", "سيارات متتبعة"], moving: ["Moving", "تتحرك"], noSignal: ["No recent signal", "لا إشارة حديثة"], lastSeen: ["Last position", "آخر موقع"],
+  updated: ["Updated", "آخر تحديث"],
+  trackingHint: ["Refreshes every 30 seconds while this page is open. Positions come from your GPS devices through the tracking webhook.", "يتحدث كل 30 ثانية طالما الصفحة مفتوحة. المواقع تأتي من أجهزة التتبع عبر رابط الويب الخاص بالتتبع."],
+  gpsAdapters: ["GPS platforms and tracker apps", "منصات وتطبيقات التتبع"],
+  gpsAdaptersHint: ["Use these addresses in your GPS platform or tracker app; replace <token> with your GPS token. The device ID on each vehicle must match the tracker's unique ID / IMEI. Speeds in knots are converted to km/h.", "استخدم هذه العناوين في منصة التتبع أو تطبيق التتبع، واستبدل <token> برمز GPS الخاص بك. يجب أن يطابق معرف الجهاز في كل سيارة المعرف الفريد / IMEI لجهاز التتبع. السرعات بالعقدة تُحوّل إلى كم/س."],
   pdfPage: ["Page {n} of {total}", "صفحة {n} من {total}"],
   // subscription billing (round 4)
   companies: ["Companies", "الشركات"], invoices: ["Invoices", "الفواتير"], plansPricing: ["Plans & pricing", "الباقات والأسعار"], platformSettings: ["Platform settings", "إعدادات المنصة"],

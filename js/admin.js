@@ -310,6 +310,15 @@ function viewSettings(route) {
     const wa = (data || []).find && (data || []).find((x) => x.provider === "whatsapp_cloud");
     const gps = (data || []).find && (data || []).find((x) => x.provider === "gps_webhook");
     const endpoint = window.EASY_RENTAL_CONFIG.supabaseUrl + "/rest/v1/rpc/gps_ingest";
+    const adapter = window.EASY_RENTAL_CONFIG.supabaseUrl + "/functions/v1/gps-adapter";
+    // the provider adapter (supabase/pending/functions/gps-adapter) is shown only once it is deployed
+    const { data: adapterOn } = ER.hasFeature("gps") ? ER.useAsync("gpsAdapter", async () => {
+      try { const r = await fetch(adapter, { method: "GET" }); const j = await r.json().catch(() => ({})); return r.status === 401 && j.error === "missing token"; } catch (e) { return false; }
+    }) : { data: false };
+    const adapterBlock = adapterOn === true ? `<h4>${tt("gpsAdapters")}</h4><p class="muted small">${tt("gpsAdaptersHint")}</p>
+      <dl class="kv-list" dir="ltr"><dt>Traccar server (forward.json = true)</dt><dd><code>forward.url = ${esc(adapter)}?format=traccar&amp;token=&lt;token&gt;</code></dd>
+      <dt>Traccar Client / OsmAnd</dt><dd><code>${esc(adapter)}?format=osmand&amp;token=&lt;token&gt;</code></dd>
+      <dt>JSON (device_id, lat, lng, speed_kmh, heading, recorded_at)</dt><dd><code>POST ${esc(adapter)}?format=generic</code> + <code>x-gps-token: &lt;token&gt;</code></dd></dl>` : "";
     body = loading ? ER.loading() : `<form class="form card" id="setWhatsapp"><h3>WhatsApp Business (Cloud API)</h3>
       <p class="muted small">${tt("waApiHint")}</p>
       <p>${tt("status")}: ${wa && wa.configured ? ER.badge("ok", t("configured")) : ER.badge("cancelled", t("notConfigured"))}</p>
@@ -323,6 +332,7 @@ apikey: ${esc(window.EASY_RENTAL_CONFIG.supabaseKey)}
 Content-Type: application/json
 
 {"p_token": "&lt;token&gt;", "p_device_id": "&lt;device id&gt;", "p_lat": 33.89, "p_lng": 35.50, "p_speed_kmh": 0, "p_recorded_at": "2026-01-01T10:00:00Z"}</pre>
+      ${adapterBlock}
       ${can ? `<button class="btn sm" data-act="rotateGps">${tt(gps ? "rotateToken" : "generateToken")}</button>` : ""}` : `<div class="banner">${tt("errPlanFeature")}</div>`}
       <p class="muted small">${tt("geofenceHint")}</p>${ER.hasFeature("gps") ? geofencesBlock(can) : ""}</div>
       ${S.capabilities && S.capabilities.delivery ? deliveryBlocks(data || [], can) : ""}`;

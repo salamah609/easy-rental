@@ -19,6 +19,7 @@ const P = {
   building: "M4 21V3h11v18M15 9h5v12M8 7h3M8 11h3M8 15h3M2 21h20",
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1",
   globe: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20",
+  pin: "M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
   menu: "M3 6h18M3 12h18M3 18h18",
   admin: "M12 2l9 4v6c0 5-4 9-9 10-5-1-9-5-9-10V6zM9 12l2 2 4-4",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
@@ -36,6 +37,7 @@ const NAV = [
   ] },
   { group: "grpFleet", items: [
     { v: "vehicles", icon: "car" },
+    { v: "tracking", icon: "pin", perm: ["vehicles.manage", "rentals.view"], show: () => ER.hasFeature("gps") && S.cars.some((c) => c.gps_device_id) },
     { v: "maintenance", icon: "wrench" },
     { v: "insurance", icon: "shield" },
   ] },
@@ -212,6 +214,7 @@ ER.render = () => {
   if (sameRoute) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
   ER._lastRoute = location.hash;
   const v = ER.views[S.route.name]; if (v && v.after) try { v.after(S.route); } catch (e) { console.error(e); }
+  if (ER.mountMaps) ER.mountMaps().catch((e) => console.warn(e));
 };
 
 Object.assign(ER.actions, {

@@ -421,3 +421,14 @@ input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--bad); }
 }
 
 .plan-preview { border-top: 1px dashed var(--line-2); margin-top: 8px; padding-top: 6px; font-size: 13px; }
+
+/* maps (Leaflet) */
+.map { height: 320px; border-radius: var(--radius, 10px); overflow: hidden; border: 1px solid var(--line, #e2e8f0); margin: .5rem 0 1rem; background: var(--bg2, #f1f5f9); position: relative; z-index: 0; }
+.map.map-lg { height: min(60vh, 520px); }
+.map .map-loading { padding: 1rem; }
+.map .leaflet-popup-content { color: #0f172a; }
+@media print { .map { display: none; } }
+.kv-list { margin: .25rem 0 1rem; }
+.kv-list dt { font-weight: 600; font-size: .85rem; margin-top: .5rem; }
+.kv-list dd { margin: .15rem 0 0; overflow-wrap: anywhere; }
+.kv-list code { font-size: .8rem; }

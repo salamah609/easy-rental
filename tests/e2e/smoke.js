@@ -23,6 +23,8 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   // browser deliberately in another time zone than the company (Asia/Beirut): the app must use the company's
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, timezoneId: "America/New_York" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+  // map tiles: answered locally so tests stay offline and deterministic
+  await ctx.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") }));
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -374,6 +376,40 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   d = await db(); ok(d.companies[0].settings.auto_whatsapp.staff_alert.enabled && d.companies[0].settings.auto_whatsapp.staff_alert.template === "staff_alert", "staff alert template saved");
   ok(d.companies[0].settings.auto_whatsapp.return_reminder.enabled, "customer reminder settings kept");
 
+  // ---- GPS: fleet tracking page + vehicle map (positions as written by gps_ingest)
+  console.log("gps map");
+  await go("dashboard");
+  ok(!(await page.locator('a[href="#/tracking"]').count()), "tracking menu hidden while no vehicle has a GPS device");
+  const gpsCar = await page.evaluate(async () => {
+    const db = window.__db, c = db.cars[0], now = Date.now();
+    c.gps_device_id = "861234567890";
+    [[33.8938, 35.5018, 42, 2], [33.8950, 35.5050, 35, 6], [33.8970, 35.5100, 0, 10]].forEach(([lat, lng, speed, min]) =>
+      db.vehicle_locations.push({ id: crypto.randomUUID(), company_id: "c-1", car_id: c.id, lat, lng, speed_kmh: speed, heading: 90, recorded_at: new Date(now - min * 60000).toISOString() }));
+    db.cars.push({ id: "car-gps2", company_id: "c-1", name: "Picanto GPS", plate: "G-2", daily_rate: 20, status: "available", damages: [], branch_id: "b-1",
+      qr_token: "qg2", gps_device_id: "dev-2", created_at: new Date().toISOString() }); // tracked, but no position received yet
+    await window.ER.reload(); return c.id;
+  });
+  await go("dashboard");
+  ok(await page.locator('a[href="#/tracking"]').count() >= 1, "tracking menu shown once a vehicle has a GPS device");
+  await go("tracking"); await page.waitForSelector(".leaflet-container", { timeout: 15000 }).catch(() => {});
+  ok(await page.locator(".map .leaflet-container, .leaflet-container.map").count() === 1, "fleet map rendered (Leaflet)");
+  ok(await page.locator(".leaflet-interactive").count() >= 1, "vehicle marker on the fleet map");
+  ok(/861234567890|Kia/.test(await mainText()) && /42 km\/h/.test(await mainText()), "latest position (speed) listed for the tracked vehicle");
+  ok(await page.locator("main table .badge", { hasText: /No recent signal|لا إشارة حديثة/ }).count() >= 1, "vehicle without signal flagged");
+  await noRawKeys("tracking");
+  await go(`vehicles/${gpsCar}/gps`); await page.waitForSelector(".leaflet-container", { timeout: 15000 }).catch(() => {});
+  ok(await page.locator(".leaflet-interactive").count() >= 2, "vehicle GPS tab shows the track and the last position");
+  await page.click(".leaflet-interactive >> nth=-1", { force: true }).catch(() => {});
+  // adapter URLs appear only when the gps-adapter function answers (deployed)
+  await page.route(/functions\/v1\/gps-adapter/, (r) => r.fulfill({ status: 404, contentType: "application/json", body: '{"code":"NOT_FOUND"}' }));
+  await page.evaluate(() => window.ER.invalidate("gpsAdapter")); await go("settings/integrations"); await page.waitForTimeout(400);
+  ok(!/format=traccar/.test(await mainText()), "adapter URLs hidden while the function is not deployed");
+  await page.unroute(/functions\/v1\/gps-adapter/);
+  await page.route(/functions\/v1\/gps-adapter/, (r) => r.fulfill({ status: 401, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: '{"error":"missing token"}' }));
+  await page.evaluate(() => { window.ER.invalidate("gpsAdapter"); window.ER.render(); }); await page.waitForTimeout(600);
+  ok(/format=traccar/.test(await mainText()) && /format=osmand/.test(await mainText()), "Traccar / OsmAnd adapter URLs shown once deployed");
+  await page.unroute(/functions\/v1\/gps-adapter/);
+
   // ---- XSS: user-entered text must never execute
   console.log("xss");
   await page.evaluate(async () => {
@@ -394,7 +430,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   // ---- every route renders in both languages without errors
   console.log("routes: ar + en");
   const routes = ["dashboard", "calendar?view=day", "calendar?view=month", "rentals", "rentals?status=all", "bookings", "customers", "vehicles", "maintenance/due", "maintenance/records", "maintenance/categories",
-    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "finance/installments", "finance/credits", "admin", "admin/invoices", "admin/plans", "admin/platform", "settings/subscription", "reports/vehicles", "reports/utilization",
+    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "finance/installments", "finance/credits", "admin", "admin/invoices", "admin/plans", "admin/platform", "settings/subscription", "tracking", "reports/vehicles", "reports/utilization",
     "reports/depreciation", "reports/customers", "reports/branches", "notifications", "team/members", "team/roles", "team/audit", "branches",
     ...["company", "regional", "rental", "reminders", "contracts", "messages", "booking", "integrations", "subscription", "account"].map((s) => "settings/" + s), "admin"];
   for (const lang of ["ar", "en"]) {

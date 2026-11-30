@@ -183,7 +183,9 @@ function carGps(c) {
   if (!data || !data.length) return `<div class="card"><p>${tt("gpsNoData")}</p><p class="muted small">${tt("gpsDevice")}: <span dir="ltr">${esc(c.gps_device_id)}</span></p></div>`;
   const last = data[0];
   const map = `https://www.openstreetmap.org/?mlat=${last.lat}&mlon=${last.lng}#map=16/${last.lat}/${last.lng}`;
-  return `<div class="card"><h3>${tt("lastLocation")}</h3>${kv([[t("time"), ER.fmtDateTime(last.recorded_at)], [t("coordinates"), `<span dir="ltr">${last.lat.toFixed(5)}, ${last.lng.toFixed(5)}</span>`],
+  const spec = { track: data.slice().reverse().map((p) => [p.lat, p.lng]),
+    points: [{ lat: last.lat, lng: last.lng, label: `${ER.carName(c)} — ${c.plate}`, title: c.plate, sub: `${ER.fmtDateTimeText(last.recorded_at)}${last.speed_kmh !== null ? " · " + last.speed_kmh + " km/h" : ""}` }] };
+  return `<div class="card"><h3>${tt("lastLocation")}</h3>${ER.mapBox ? ER.mapBox(spec) : ""}${kv([[t("time"), ER.fmtDateTime(last.recorded_at)], [t("coordinates"), `<span dir="ltr">${last.lat.toFixed(5)}, ${last.lng.toFixed(5)}</span>`],
     [t("speed"), last.speed_kmh !== null ? `${esc(last.speed_kmh)} km/h` : "—"]])}
     <a class="btn sec sm" href="${esc(map)}" target="_blank" rel="noopener">🗺 ${tt("openMap")}</a>
     <h3>${tt("trackingHistory")}</h3>
