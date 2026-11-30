@@ -1,0 +1,20 @@
+{
+  "name": "easy-rental",
+  "private": true,
+  "description": "Easy Rental \u2014 multi-tenant car rental management (static PWA on Supabase)",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
+    "test:e2e": "node tests/e2e/smoke.js",
+    "serve": "python3 -m http.server 8080",
+    "test:live": "node tests/e2e/live.js",
+    "test:a11y": "node tests/e2e/a11y.js",
+    "test:db": "tests/db/local/run.sh --pending",
+    "test:functions": "scripts/check_functions.sh",
+    "lint": "deno lint --rules-exclude=no-window,no-window-prefix,require-await,no-control-regex,prefer-const js/ sw.js",
+    "build": "scripts/check_build.sh"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.2",
+    "pdfjs-dist": "^4.10.38"
+  }
+}

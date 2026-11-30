@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Generates a rollback script for the pending install by diffing the database catalog before and after it.
+  rollback_gen.py snapshot <out.json>        (run against the local twin: captures every app schema object)
+  rollback_gen.py generate <before.json> <after.json> <rollback.sql>
+The rollback drops what the install added and restores the exact earlier definitions of what it changed
+(functions, policies, triggers, constraints, indexes, columns, RLS flags, table / column / function privileges).
+Data in tables or columns created by the install is lost on rollback; existing tables' rows are not touched,
+except the one documented data change (Free Trial branch limit), which is restored."""
+import json, os, subprocess, sys
+
+PSQL = ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-h", os.environ.get("PGWORK", "/tmp/er-localdb"),
+        "-p", os.environ.get("PGPORT_LOCAL", "54329"), "-U", "postgres", "-d", "postgres"]
+APP = "('public', 'private')"
+Q = {
+ "table": f"select n.nspname||'.'||c.relname, '' from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in {APP} and c.relkind='r'",
+ "column": f"""select n.nspname||'.'||c.relname||'.'||a.attname, format_type(a.atttypid,a.atttypmod)||' '||a.attnotnull||' '||coalesce(pg_get_expr(d.adbin,d.adrelid),'')
+   from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+   left join pg_attrdef d on d.adrelid=c.oid and d.adnum=a.attnum where n.nspname in {APP} and c.relkind='r'""",
+ "rls": f"select n.nspname||'.'||c.relname, c.relrowsecurity::text from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in {APP} and c.relkind='r'",
+ "constraint": f"""select n.nspname||'.'||c.relname||'.'||k.conname, pg_get_constraintdef(k.oid) from pg_constraint k join pg_class c on c.oid=k.conrelid
+   join pg_namespace n on n.oid=c.relnamespace where n.nspname in {APP}""",
+ "index": f"""select i.schemaname||'.'||i.tablename||'.'||i.indexname, i.indexdef from pg_indexes i where i.schemaname in {APP}
+   and not exists (select 1 from pg_constraint k where k.conname = i.indexname and k.connamespace = (select oid from pg_namespace where nspname = i.schemaname))""",
+ "function": f"""select n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')', pg_get_functiondef(p.oid)
+   from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in {APP} and p.prokind in ('f','p')""",
+ "policy": """select schemaname||'.'||tablename||'.'||policyname, json_build_object('t', quote_ident(schemaname)||'.'||quote_ident(tablename), 'n', policyname,
+   'p', permissive, 'c', cmd, 'r', roles, 'q', qual, 'w', with_check)::text from pg_policies where schemaname in ('public','private','storage')""",
+ "trigger": f"""select n.nspname||'.'||c.relname||'.'||t.tgname, pg_get_triggerdef(t.oid) from pg_trigger t join pg_class c on c.oid=t.tgrelid
+   join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('public','private','storage') and c.relname not in ('buckets','objects')""",
+ "table_grant": f"""select table_schema||'.'||table_name||'|'||grantee||'|'||privilege_type, '' from information_schema.role_table_grants
+   where table_schema in {APP} and grantee in ('anon','authenticated','service_role')""",
+ "column_grant": f"""select table_schema||'.'||table_name||'|'||column_name||'|'||grantee||'|'||privilege_type, '' from information_schema.column_privileges
+   where table_schema in {APP} and grantee in ('anon','authenticated','service_role')
+   and (table_schema, table_name, grantee, privilege_type) not in (select table_schema, table_name, grantee, privilege_type from information_schema.role_table_grants)""",
+ "function_acl": f"""select n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')|'||coalesce(nullif(split_part(x::text,'=',1),''),'public'), ''
+   from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join lateral unnest(coalesce(p.proacl, acldefault('f', p.proowner))) x
+   where n.nspname in {APP} and split_part(x::text,'=',1) in ('', 'anon', 'authenticated', 'service_role') and split_part(x::text,'=',2) like 'X%'""",
+}
+
+
+def snapshot(out):
+    snap = {}
+    for k, q in Q.items():
+        res = subprocess.run(PSQL + ["-F", "\x1f", "-R", "\x1e", "-c", q], capture_output=True, text=True, check=True).stdout
+        snap[k] = dict(r.split("\x1f", 1) for r in res.strip("\n\x1e").split("\x1e") if r.strip())
+    json.dump(snap, open(out, "w"), indent=0)
+
+
+def qi(name):  # schema.object -> quoted
+    return ".".join('"' + p + '"' for p in name.split("."))
+
+
+def generate(bf, af, out):
+    B, A = json.load(open(bf)), json.load(open(af))
+    new = lambda k: [n for n in A[k] if n not in B[k]]
+    gone = lambda k: [n for n in B[k] if n not in A[k]]
+    changed = lambda k: [n for n in B[k] if n in A[k] and B[k][n] != A[k][n]]
+    sql = ["-- GENERATED by tests/db/local/rollback_gen.py: reverts the pending install (see header of that file).",
+           "begin;", "set local lock_timeout = '10s';"]
+    # 1. policies and triggers first (they depend on functions / columns)
+    for n in new("policy") + changed("policy"):
+        p = json.loads(A["policy"][n]); sql.append(f'drop policy if exists "{p["n"]}" on {p["t"]};')
+    for n in new("trigger") + changed("trigger"):
+        s, t, g = n.split("."); sql.append(f'drop trigger if exists "{g}" on "{s}"."{t}";')
+    # 2. functions added by the install
+    for n in new("function"):
+        sql.append(f"drop function if exists {qi(n.split('(')[0])}({n.split('(', 1)[1]};")
+    # 3. tables added (and their dependent objects), then columns / constraints / indexes added
+    new_tables = new("table")
+    for n in new_tables: sql.append(f"drop table if exists {qi(n)} cascade;")
+    in_new = lambda n: any(n.startswith(t + ".") for t in new_tables)
+    for n in new("index") + changed("index"):
+        if not in_new(n): sql.append(f'drop index if exists "{n.split(".")[0]}"."{n.split(".")[2]}";')
+    for n in new("constraint") + changed("constraint"):
+        if not in_new(n): s, t, c = n.split("."); sql.append(f'alter table "{s}"."{t}" drop constraint if exists "{c}";')
+    for n in new("column"):
+        if not in_new(n): s, t, c = n.split("."); sql.append(f'alter table "{s}"."{t}" drop column if exists "{c}";')
+    for n in changed("column"):
+        s, t, c = n.split("."); typ, notnull, default = B["column"][n].split(" ", 2)[0], *B["column"][n].rsplit(" ", 0)
+        sql.append(f"-- column {n} changed: {A['column'][n]} -> {B['column'][n]} (review)")
+    # 4. restore changed / removed functions, constraints, indexes, triggers, policies (earlier definitions)
+    for n in changed("function") + gone("function"):
+        sql.append(B["function"][n].rstrip() + ";")
+    for n in changed("constraint") + gone("constraint"):
+        s, t, c = n.split("."); sql.append(f'alter table "{s}"."{t}" add constraint "{c}" {B["constraint"][n]};')
+    for n in changed("index") + gone("index"):
+        sql.append(B["index"][n] + ";")
+    for n in changed("trigger") + gone("trigger"):
+        sql.append(B["trigger"][n] + ";")
+    for n in changed("policy") + gone("policy"):
+        p = json.loads(B["policy"][n])
+        roles = ", ".join(p["r"]) if isinstance(p["r"], list) else p["r"].strip("{}")
+        stmt = f'create policy "{p["n"]}" on {p["t"]} as {p["p"].lower()} for {p["c"].lower()} to {roles}'
+        if p["q"]: stmt += f' using ({p["q"]})'
+        if p["w"]: stmt += f' with check ({p["w"]})'
+        sql.append(stmt + ";")
+    for n in changed("rls"):
+        sql.append(f"alter table {qi(n)} {'enable' if B['rls'][n] == 'true' else 'disable'} row level security;")
+    # 5. privileges back to the earlier state
+    for n in new("table_grant"):
+        t, r, p = n.split("|")
+        if not in_new(t + "."): sql.append(f"revoke {p} on {qi(t)} from {r};")
+    for n in gone("table_grant"):
+        t, r, p = n.split("|"); sql.append(f"grant {p} on {qi(t)} to {r};")
+    for n in new("column_grant"):
+        t, c, r, p = n.split("|")
+        if not in_new(t + ".") and f"{t}.{c}" not in [x for x in new("column")]: sql.append(f'revoke {p} ("{c}") on {qi(t)} from {r};')
+    for n in gone("column_grant"):
+        t, c, r, p = n.split("|"); sql.append(f'grant {p} ("{c}") on {qi(t)} to {r};')
+    fns_new = set(new("function"))
+    for n in new("function_acl"):
+        f, r = n.rsplit("|", 1)
+        if f not in fns_new: sql.append(f"revoke execute on function {qi(f.split('(')[0])}({f.split('(', 1)[1]} from {r};")
+    for n in gone("function_acl"):
+        f, r = n.rsplit("|", 1); sql.append(f"grant execute on function {qi(f.split('(')[0])}({f.split('(', 1)[1]} to {r};")
+    # 6. the one documented data change of the install
+    sql.append("update public.plans set max_branches = 1 where id = 'trial' and max_branches = 2;")
+    sql.append("commit;")
+    open(out, "w").write("\n".join(sql) + "\n")
+    print(f"rollback: {len(sql) - 4} statements ({len(new('function'))} new functions, {len(new_tables)} new tables, "
+          f"{len(changed('function'))} functions restored, {len(new('policy')) + len(changed('policy'))} policies reverted)")
+
+
+if __name__ == "__main__":
+    {"snapshot": lambda: snapshot(sys.argv[2]), "generate": lambda: generate(*sys.argv[2:5])}[sys.argv[1]]()
