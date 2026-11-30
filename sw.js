@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so the app opens fast and installs on phones.
 // Data requests to Supabase are never cached.
-const CACHE = "easy-rental-v10";
+const CACHE = "easy-rental-v11";
 const SHELL = [
   "./", "index.html", "book.html", "style.css", "i18n.js", "config.js",
   "js/calc.js", "js/core.js", "js/app.js", "js/fleet.js", "js/maintenance.js", "js/rentals.js", "js/docs.js", "js/installments.js", "js/billing.js", "js/maps.js",

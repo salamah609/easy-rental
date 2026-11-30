@@ -20,6 +20,8 @@ jobs:
       - run: npm test
       - run: node tests/e2e/smoke.js
       - run: node tests/e2e/a11y.js
+      - name: Arabic / English interface
+        run: node tests/e2e/i18n.js
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6

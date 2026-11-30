@@ -181,9 +181,10 @@ function auditView(route) {
   });
   const link = (o) => ER.href("team/audit?" + new URLSearchParams({ table: tbl, page, ...o }).toString());
   const pages = data && data.count ? Math.ceil(data.count / size) : 1;
-  return `<div class="toolbar">${ER.select("table", [["", t("allRecords")], ...AUDIT_TABLES.map((x) => [x, t("tbl_" + x)])], tbl, 'data-change="auditTable" aria-label="Table"')}</div>
+  return `<div class="toolbar">${ER.select("table", [["", t("allRecords")], ...AUDIT_TABLES.map((x) => [x, t("tbl_" + x)])], tbl, `data-change="auditTable" aria-label="${tt("auditTable")}"`)}</div>
     ${loading ? ER.loading() : data && !data.__error ? ER.auditList(data.rows) + (pages > 1 ? `<div class="pager"><a class="btn sm sec ${page ? "" : "disabled"}" href="${link({ page: page - 1 })}">‹</a><span>${page + 1} / ${pages}</span><a class="btn sm sec ${page < pages - 1 ? "" : "disabled"}" href="${link({ page: page + 1 })}">›</a></div>` : "") : ""}`;
 }
+ER.changes.uiLang = async (el) => { const p = ER.setLang(el.value, "account"); ER.render(); const x = ER.$("#uiLang"); if (x) x.focus({ preventScroll: true }); await p; ER.toast(t("saved"), "ok"); };
 ER.changes.theme = (el) => { const v = el.value; ER.lsSet("er_theme", v === "system" ? null : v);
   if (v === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; };
 ER.changes.auditTable = (el) => ER.go("team/audit?table=" + el.value);
@@ -260,7 +261,7 @@ function viewSettings(route) {
   else if (tab === "regional") {
     const rates = st.exchange_rates || { LBP: 89500 };
     body = `<form class="form card" id="setRegional"><fieldset ${can ? "" : "disabled"}><div class="grid3">
-      ${ER.field(t("defaultLanguage"), ER.select("locale", [["ar", "العربية"], ["en", "English"]], c.locale))}
+      ${ER.field(t("defaultLanguage"), ER.langSelect("locale", c.locale), { hint: t("defaultLanguageHint") })}
       ${ER.field(t("timezone"), `<input name="timezone" maxlength="60" dir="ltr" value="${v(c.timezone)}" list="tzList"><datalist id="tzList"><option>Asia/Beirut</option><option>Asia/Dubai</option><option>Asia/Riyadh</option><option>Europe/London</option><option>Europe/Paris</option><option>America/New_York</option></datalist>`)}
       ${ER.field(t("currencySymbol"), `<input name="currency" required maxlength="6" value="${v(c.currency)}">`, { req: true })}
       ${ER.field(t("baseCurrency"), `<input name="base_currency" required pattern="[A-Z]{3}" maxlength="3" dir="ltr" value="${v(st.base_currency || "USD")}">`, { hint: t("baseCurrencyHint") })}
@@ -288,14 +289,14 @@ function viewSettings(route) {
       <p class="muted small">${tt("remindersCronNote")}</p></fieldset>${save}</form>`;
   else if (tab === "contracts") {
     const { data, loading } = ER.useAsync("ctTpl", async () => ER.check(await sb.from("contract_templates").select("*").eq("company_id", S.company.id).order("language")));
-    body = loading ? ER.loading() : (data || []).map((tp) => `<form class="form card" id="setCt-${esc(tp.id)}" data-tpl="${esc(tp.id)}"><h3>${esc(tp.name)} — ${tp.language === "ar" ? "العربية" : "English"}</h3>
+    body = loading ? ER.loading() : (data || []).map((tp) => `<form class="form card" id="setCt-${esc(tp.id)}" data-tpl="${esc(tp.id)}"><h3>${esc(tp.name)} — ${esc(ER.langName(tp.language))}</h3>
       <fieldset ${can ? "" : "disabled"} dir="${tp.language === "ar" ? "rtl" : "ltr"}">${["payment_terms", "mileage_policy", "fuel_policy", "damage_policy", "late_policy", "additional_terms"].map((k) =>
         ER.field(t("ct_" + k), `<textarea name="${k}" maxlength="${k === "additional_terms" ? 8000 : 3000}" rows="3">${v(tp[k])}</textarea>`)).join("")}</fieldset>${save}</form>`).join("")
       + `<div class="card"><h3>${tt("legacyTerms")}</h3><form class="form" id="setLegacyTerms"><fieldset ${can ? "" : "disabled"}>${ER.field(t("contractTerms"), `<textarea name="contract_terms" maxlength="5000" rows="4">${v(c.contract_terms)}</textarea>`)}</fieldset>${save}</form></div>`;
   } else if (tab === "messages") {
     const { data, loading } = ER.useAsync("msgTplAll", async () => ER.check(await sb.from("message_templates").select("*").eq("company_id", S.company.id).order("key").order("language")));
     body = loading ? ER.loading() : `<form class="form card" id="setMessages"><p class="muted small">${tt("templateVars")}: <code dir="ltr">{customer} {contract_no} {car} {pickup} {return} {total} {balance} {amount} {receipt_no} {company}</code></p>
-      <fieldset ${can ? "" : "disabled"}>${(data || []).map((m) => ER.field(`${t("msg_" + m.key)} — ${m.language === "ar" ? "العربية" : "English"}`, `<textarea name="m_${esc(m.id)}" maxlength="2000" rows="2" dir="${m.language === "ar" ? "rtl" : "ltr"}">${v(m.body)}</textarea>`)).join("")}</fieldset>${save}</form>`;
+      <fieldset ${can ? "" : "disabled"}>${(data || []).map((m) => ER.field(`${t("msg_" + m.key)} — ${ER.langName(m.language)}`, `<textarea name="m_${esc(m.id)}" maxlength="2000" rows="2" dir="${m.language === "ar" ? "rtl" : "ltr"}">${v(m.body)}</textarea>`)).join("")}</fieldset>${save}</form>`;
   } else if (tab === "booking") {
     const link = c.slug ? location.origin + location.pathname.replace(/[^/]*$/, "") + "book.html?c=" + c.slug : "";
     body = `<form class="form card" id="setBooking">${ER.hasFeature("online_booking") ? "" : `<div class="banner">${tt("errPlanFeature")}</div>`}
@@ -344,7 +345,7 @@ Content-Type: application/json
   } else if (tab === "subscription") {
     const p = S.plan || {};
     const use = (n, lim) => `${n}${lim !== null && lim !== undefined ? " / " + lim : " / ∞"}`;
-    body = `<div class="card"><h3>${tt("currentPlan")}: ${esc(p.name || c.plan)}</h3>${ER.kv([
+    body = `<div class="card"><h3>${tt("currentPlan")}: ${esc(ER.planName(S.plan, c.plan))}</h3>${ER.kv([
       [t("status"), ER.companyActive() ? ER.badge("ok", t("activeLbl")) : ER.badge("expired", t("inactive"))],
       ...(c.plan === "trial" ? [[t("trialEnds"), ER.fmtDate(c.trial_ends_at)]] : []), ...(c.subscription_ends_at ? [[t("renewsOn"), ER.fmtDate(c.subscription_ends_at)]] : []),
       [t("nav_vehicles"), use(S.cars.filter((x) => x.status !== "sold").length, p.max_vehicles)], [t("members"), use(S.members.length, p.max_users)], [t("nav_branches"), use(S.branches.length, p.max_branches)],
@@ -353,14 +354,17 @@ Content-Type: application/json
       ${S.capabilities && S.capabilities.billing && ER.billingSection ? ER.billingSection() : ""}`;
   } else body = `<form class="form card" id="setAccount"><div class="grid2">${ER.field(t("yourName"), `<input name="display_name" maxlength="80" value="${v(S.membership.display_name)}">`)}
       ${ER.field(t("email"), `<input readonly dir="ltr" value="${v(S.user.email)}">`)}${ER.field(t("newPassword"), `<input name="password" type="password" minlength="8" autocomplete="new-password" dir="ltr">`, { hint: t("passwordHint") })}
-      ${ER.field(t("theme"), ER.select("theme", [["system", t("themeSystem")], ["light", t("themeLight")], ["dark", t("themeDark")]], ER.lsGet("er_theme") || "system", 'data-change="theme"'))}</div>
+      ${ER.field(t("theme"), ER.select("theme", [["system", t("themeSystem")], ["light", t("themeLight")], ["dark", t("themeDark")]], ER.lsGet("er_theme") || "system", 'data-change="theme"'))}
+      ${ER.field(t("interfaceLanguage"), ER.langSelect("ui_lang", S.lang, 'data-change="uiLang" id="uiLang"'), { hint: t("interfaceLanguageHint") })}</div>
       <p class="form-err hidden" role="alert"></p><div class="row between"><div class="row gap-s"><button type="button" class="btn sec" data-act="newCompany">＋ ${tt("createCompany")}</button></div><button class="btn" type="submit">${tt("save")}</button></div></form>`;
   return `<div class="page-head"><h1>${tt("nav_settings")}</h1></div><div class="settings-layout"><nav class="settings-nav" aria-label="${tt("nav_settings")}">${visible.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="${ER.href("settings/" + k)}">${esc(l)}</a>`).join("")}</nav><section>${body}</section></div>`;
 }
 // e-mail alerts (Resend) and automatic customer WhatsApp reminders (Cloud API templates)
 const AUTO_WA_CUSTOMER = ["return_reminder", "overdue_notice", "payment_reminder"];
 const autoWaKeys = () => (S.capabilities && S.capabilities.staffPhone ? [...AUTO_WA_CUSTOMER, "staff_alert"] : AUTO_WA_CUSTOMER);
-const WA_PARAMS = { return_reminder: "{{1}} customer, {{2}} car, {{3}} return date", overdue_notice: "{{1}} customer, {{2}} car, {{3}} return date", payment_reminder: "{{1}} customer, {{2}} balance, {{3}} contract no.", staff_alert: "{{1}} company, {{2}} alert text" };
+// body variables of each Meta template, in order (must match notify-dispatch TEMPLATE_PARAMS)
+const WA_PARAMS = { return_reminder: ["customer", "car", "returnDate"], overdue_notice: ["customer", "car", "returnDate"], payment_reminder: ["customer", "balance", "contractNo"], staff_alert: ["company", "alertText"] };
+const waParamsHint = (k) => WA_PARAMS[k].map((v, i) => `{{${i + 1}}} ${t("waVar_" + v)}`).join(t("listSep"));
 function deliveryBlocks(integrations, can) {
   const em = integrations.find((x) => x.provider === "email_resend"), wa = integrations.find((x) => x.provider === "whatsapp_cloud");
   const auto = ER.settings().auto_whatsapp || {};
@@ -375,8 +379,10 @@ function deliveryBlocks(integrations, can) {
     ${wa && wa.configured ? "" : `<div class="banner">${tt("autoWhatsappNeedsApi")}</div>`}
     <fieldset ${can && wa && wa.configured ? "" : "disabled"}>${autoWaKeys().map((k) => { const c = auto[k] || {};
       return `<div class="grid3"><label class="check"><input type="checkbox" name="${k}_on" ${c.enabled ? "checked" : ""}> ${tt("msg_" + k)}</label>
-        ${ER.field(t("metaTemplateName"), `<input name="${k}_tpl" maxlength="100" dir="ltr" value="${esc(c.template || "")}" placeholder="${k}">`, { hint: WA_PARAMS[k] })}
-        ${ER.field(t("templateLanguage"), `<input name="${k}_lang" maxlength="10" dir="ltr" value="${esc(c.lang_ar || "ar")}">`)}</div>`; }).join("")}</fieldset>
+        ${ER.field(t("metaTemplateName"), `<input name="${k}_tpl" maxlength="100" dir="ltr" value="${esc(c.template || "")}" placeholder="${k}">`, { hint: waParamsHint(k) })}
+        <div class="grid2">${ER.field(t("templateLanguageAr"), `<input name="${k}_lang" maxlength="10" dir="ltr" pattern="[a-z]{2}(_[A-Z]{2})?" value="${esc(c.lang_ar || "ar")}">`)}
+        ${ER.field(t("templateLanguageEn"), `<input name="${k}_lang_en" maxlength="10" dir="ltr" pattern="[a-z]{2}(_[A-Z]{2})?" value="${esc(c.lang_en || "en")}">`)}</div></div>`; }).join("")}
+      <p class="muted small">${tt("templateLanguageHint")}</p></fieldset>
     ${can ? `<p class="form-err hidden" role="alert"></p><div class="row end"><button class="btn" type="submit">${tt("save")}</button></div>` : ""}</form>
   <div class="card"><h3>${tt("deliveryLog")}</h3>${log && !log.__error ? ER.table("deliveries", { rows: log, empty: t("nothing"), defaultSort: ["created_at", -1],
     cols: [{ key: "created_at", label: t("date"), render: (x) => ER.fmtDateTime(x.created_at) },
@@ -397,7 +403,7 @@ Object.assign(ER.forms, {
     for (const k of autoWaKeys()) {
       const on = f.elements[k + "_on"].checked, tpl = f.elements[k + "_tpl"].value.trim();
       if (on && !/^[a-z0-9_]{1,100}$/.test(tpl)) throw new Error(t("templateNameInvalid") + ": " + t("msg_" + k));
-      auto[k] = { enabled: on, template: tpl, lang_ar: f.elements[k + "_lang"].value.trim() || "ar", lang_en: "en" };
+      auto[k] = { enabled: on, template: tpl, lang_ar: f.elements[k + "_lang"].value.trim() || "ar", lang_en: f.elements[k + "_lang_en"].value.trim() || "en" };
     }
     await saveSettings({ auto_whatsapp: auto });
   },
@@ -497,7 +503,7 @@ function viewAdmin(route) {
   if (!data || data.__error) return "";
   return `<div class="page-head"><h1>${tt("nav_admin")}</h1></div>${atabs}<p class="muted">${tt("adminHint")}</p>
   ${ER.table("adminCos", { rows: data.cos, search: (c) => c.name, exportName: "companies",
-    cols: [{ key: "name", label: t("company"), render: (c) => `<b>${esc(c.name)}</b>` }, { key: "plan", label: t("plan"), render: (c) => ER.select("plan", data.plans.map((p) => [p.id, p.name]), c.plan, `data-change="adminPlan" data-id="${esc(c.id)}" aria-label="${tt("plan")}"`) },
+    cols: [{ key: "name", label: t("company"), render: (c) => `<b>${esc(c.name)}</b>` }, { key: "plan", label: t("plan"), render: (c) => ER.select("plan", data.plans.map((p) => [p.id, ER.planName(p)]), c.plan, `data-change="adminPlan" data-id="${esc(c.id)}" aria-label="${tt("plan")}"`) },
       { key: "trial_ends_at", label: t("trialEnds"), render: (c) => ER.fmtDate(c.trial_ends_at) }, { key: "subscription_ends_at", label: t("renewsOn"), render: (c) => ER.fmtDate(c.subscription_ends_at) },
       { key: "vehicles", label: t("nav_vehicles"), cls: "num" }, { key: "users", label: t("members"), cls: "num" }, { key: "branches", label: t("nav_branches"), cls: "num" },
       { key: "rentals", label: t("rentals"), cls: "num" }, { key: "created_at", label: t("created"), render: (c) => ER.fmtDate(c.created_at) },

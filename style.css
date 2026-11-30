@@ -434,3 +434,13 @@ input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--bad); }
 .kv-list code { font-size: .8rem; }
 /* data tables rendered outside .tbl-scroll (contract versions, schedules, history, …) scroll inside their own box on narrow screens */
 table.tbl:not(.tbl-scroll table) { display: block; max-width: 100%; overflow-x: auto; }
+
+/* ---- i18n: export menu (CSV language) and document language picker */
+details.menu { position: relative; display: inline-block; }
+details.menu > summary { list-style: none; cursor: pointer; }
+details.menu > summary::-webkit-details-marker { display: none; }
+details.menu .menu-pop { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; min-width: 150px; display: grid; gap: 2px; padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+details.menu .menu-pop .btn { justify-content: flex-start; }
+.doc-lang { margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+.lang-chip { min-width: 40px; justify-content: center; font-weight: 700; }

@@ -47,7 +47,7 @@ done
 if [ "$PENDING" = 1 ]; then
   for m in "$ROOT"/supabase/pending/*.sql; do apply "pending   $(basename "$m")" "$m"; done
 fi
-suites="security_and_logic.sql analytics.sql round4_staff_whatsapp.sql round4_phase6.sql release_security.sql release_business.sql"
+suites="security_and_logic.sql analytics.sql round4_staff_whatsapp.sql round4_phase6.sql release_security.sql release_business.sql i18n_staff_language.sql"
 for s in $suites; do
   f="$WORK/sql/suite_$s"
   { echo "begin;"; grep -vE '^(begin|rollback);$' "$ROOT/tests/db/$s"; echo "rollback;"; } > "$f"

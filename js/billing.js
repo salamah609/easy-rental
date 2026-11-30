@@ -10,15 +10,15 @@ const priceText = (p, cycle) => { const v = cycle === "yearly" ? p.price_yearly 
   return v === null || v === undefined ? `<span class="muted">${tt("priceOnRequest")}</span>` : `<b dir="ltr">${esc(p.currency || "USD")} ${ER.fmtNum(v)}</b> <span class="muted">/ ${tt(cycle === "yearly" ? "perYear" : "perMonth")}</span>`; };
 const limit = (n) => (n === null || n === undefined ? "∞" : n);
 
-function invoiceDoc(inv, plan, settings) {
+function invoiceDoc(inv, plan, settings, L = S.lang) {
   const co = S.company;
-  return `<div id="invDoc" class="doc receipt" dir="${S.lang === "ar" ? "rtl" : "ltr"}"><div class="doc-head"><div><h2>Easy Rental</h2><div>${esc(settings.support_contact || "")}</div></div>
+  return ER.inLang(L, () => `<div id="invDoc" class="doc receipt" dir="${ER.dir(L)}" lang="${L}"><div class="doc-head"><div><h2>${tt("appName")}</h2><div>${esc(settings.support_contact || "")}</div></div>
     <div class="doc-no">${tt("invoice")} <b>#${esc(inv.invoice_no)}</b><br>${ER.fmtDate(inv.created_at)}</div></div>
-    <table>${[[t("company"), esc(co.name)], [t("billingEmail"), esc(co.billing_email || "")], [t("plan"), esc(plan ? plan.name : inv.plan_id) + " — " + tt("cycle_" + inv.cycle)],
+    <table>${[[t("company"), esc(co.name)], [t("billingEmail"), esc(co.billing_email || "")], [t("plan"), esc(ER.planName(plan, inv.plan_id)) + " — " + tt("cycle_" + inv.cycle)],
       [t("amount"), `<b dir="ltr">${esc(inv.currency)} ${ER.fmtNum(inv.amount)}</b>`], [t("status"), tt("invs_" + inv.status)],
       ...(inv.period_start ? [[t("period"), `${ER.fmtDate(inv.period_start)} → ${ER.fmtDate(inv.period_end)}`]] : []),
       ...(inv.paid_at ? [[t("paidOn"), ER.fmtDateTime(inv.paid_at)]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>
-    ${inv.status === "open" && settings.bank_instructions ? `<h3>${tt("bankTransfer")}</h3><div class="terms">${esc(settings.bank_instructions)}</div><p>${tt("bankReference", { n: inv.invoice_no })}</p>` : ""}</div>`;
+    ${inv.status === "open" && settings.bank_instructions ? `<h3>${tt("bankTransfer")}</h3><div class="terms">${esc(settings.bank_instructions)}</div><p>${tt("bankReference", { n: inv.invoice_no })}</p>` : ""}</div>`);
 }
 
 ER.billingSection = () => {
@@ -39,14 +39,14 @@ ER.billingSection = () => {
   return `<div class="card"><div class="row between"><h3>${tt("choosePlan")}</h3>${ER.segm("billCycle", [["monthly", t("cycle_monthly")], ["yearly", t("cycle_yearly")]], cycle)}</div>
     <div class="plans">${data.plans.map((p) => { const cur = S.company.plan === p.id || (S.company.plan === "pro" && p.id === "professional");
       const priced = (cycle === "yearly" ? p.price_yearly : p.price_monthly) !== null && (cycle === "yearly" ? p.price_yearly : p.price_monthly) !== undefined;
-      return `<div class="plan ${cur ? "current" : ""}"><h4>${esc(p.name)} ${cur ? ER.badge("ok", t("currentPlan")) : ""}</h4><div class="price">${priceText(p, cycle)}</div>
+      return `<div class="plan ${cur ? "current" : ""}"><h4>${esc(ER.planName(p))} ${cur ? ER.badge("ok", t("currentPlan")) : ""}</h4><div class="price">${priceText(p, cycle)}</div>
         <ul class="plain small"><li>${tt("nav_vehicles")}: ${limit(p.max_vehicles)}</li><li>${tt("members")}: ${limit(p.max_users)}</li><li>${tt("nav_branches")}: ${limit(p.max_branches)}</li>
         ${FEATURES.map((f) => `<li>${(p.features || []).includes(f) ? "✓" : "✗"} ${tt("feat_" + f)}</li>`).join("")}</ul>
         ${owner && priced ? `<button class="btn sm ${cur ? "sec" : ""} block" data-act="choosePlan" data-plan="${esc(p.id)}" data-cycle="${cycle}">${tt(cur ? "renewPlan" : "choosePlanBtn")}</button>` : ""}</div>`; }).join("")}</div>
     ${owner ? "" : `<p class="muted small">${tt("ownerManagesBilling")}</p>`}
     ${data.settings.support_contact ? `<p class="muted small">${tt("billingSupport")}: ${esc(data.settings.support_contact)}</p>` : ""}</div>
   ${open ? `<div class="card"><h3>${tt("openInvoice")} #${esc(open.invoice_no)}</h3>
-    <p>${esc(openPlan ? openPlan.name : open.plan_id)} — ${tt("cycle_" + open.cycle)} · <b dir="ltr">${esc(open.currency)} ${ER.fmtNum(open.amount)}</b></p>
+    <p>${esc(ER.planName(openPlan, open.plan_id))} — ${tt("cycle_" + open.cycle)} · <b dir="ltr">${esc(open.currency)} ${ER.fmtNum(open.amount)}</b></p>
     ${data.settings.bank_instructions ? `<details open><summary>${tt("bankTransfer")}</summary><div class="terms">${esc(data.settings.bank_instructions)}</div><p class="small">${tt("bankReference", { n: open.invoice_no })}</p></details>` : ""}
     <div class="row gap-s">${data.settings.card_payments_enabled && owner ? `<button class="btn" data-act="payByCard" data-id="${esc(open.id)}">💳 ${tt("payByCard")}</button>` : ""}
       <button class="btn sec" data-act="printInvoice" data-id="${esc(open.id)}">🖨 ${tt("print")}</button></div>
@@ -55,7 +55,7 @@ ER.billingSection = () => {
     <div class="row end"><button class="btn sm" type="submit">${tt("save")}</button></div></form>` : ""}
   <div class="card"><h3>${tt("invoices")}</h3>${ER.table("myInvoices", { rows: data.invoices, empty: t("noInvoices"), defaultSort: ["created_at", -1],
     cols: [{ key: "invoice_no", label: "#", cls: "num" }, { key: "created_at", label: t("date"), render: (i) => ER.fmtDate(i.created_at) },
-      { key: "plan_id", label: t("plan"), render: (i) => esc((data.plans.find((p) => p.id === i.plan_id) || {}).name || i.plan_id) + " · " + tt("cycle_" + i.cycle) },
+      { key: "plan_id", label: t("plan"), render: (i) => esc(ER.planName(data.plans.find((p) => p.id === i.plan_id), i.plan_id)) + " · " + tt("cycle_" + i.cycle) },
       { key: "amount", label: t("amount"), render: (i) => `<span dir="ltr">${esc(i.currency)} ${ER.fmtNum(i.amount)}</span>`, cls: "num" },
       { key: "status", label: t("status"), render: (i) => ER.badge(INV_BADGE[i.status], t("invs_" + i.status)) },
       { key: "period", label: t("period"), render: (i) => (i.period_start ? `${ER.fmtDate(i.period_start)} → ${ER.fmtDate(i.period_end)}` : "—"), sort: false },
@@ -66,7 +66,7 @@ Object.assign(ER.actions, {
   billCycle: (el) => { S.billCycle = el.dataset.v; ER.render(); },
   choosePlan: async (el) => {
     const p = ((S.cache.billing || {}).plans || []).find((x) => x.id === el.dataset.plan) || { name: el.dataset.plan };
-    if (!(await ER.confirm({ title: t("confirmPlan"), message: t("confirmPlanMsg", { plan: p.name, cycle: t("cycle_" + el.dataset.cycle) }), confirmText: t("createInvoice") }))) return;
+    if (!(await ER.confirm({ title: t("confirmPlan"), message: t("confirmPlanMsg", { plan: ER.planName(p), cycle: t("cycle_" + el.dataset.cycle) }), confirmText: t("createInvoice") }))) return;
     ER.check(await sb.rpc("request_subscription", { p_company: S.company.id, p_plan: el.dataset.plan, p_cycle: el.dataset.cycle }));
     ER.invalidate("billing"); ER.toast(t("invoiceCreated"), "ok"); ER.render();
   },
@@ -81,7 +81,10 @@ Object.assign(ER.actions, {
   printInvoice: async (el) => {
     const b = S.cache.billing || {}; let inv = (b.invoices || []).find((i) => i.id === el.dataset.id);
     if (!inv) inv = ER.check(await sb.from("subscription_invoices").select("*").eq("id", el.dataset.id).single());
-    ER.$("#printArea").innerHTML = invoiceDoc(inv, (b.plans || []).find((p) => p.id === inv.plan_id), b.settings || {}); window.print();
+    // preview in the chosen document language (default: interface language), then print
+    const L = ER.docLang(el);
+    ER.sheet(`${t("invoice")} #${inv.invoice_no}`, `${ER.docLangBar("printInvoice", { id: inv.id }, L)}${invoiceDoc(inv, (b.plans || []).find((p) => p.id === inv.plan_id), b.settings || {}, L)}
+      <div class="row mt-s"><button class="btn" data-act="printEl" data-el="invDoc">🖨 ${tt("print")}</button></div>`);
   },
 });
 ER.forms.billingEmailForm = async (f) => {
@@ -120,7 +123,7 @@ ER.adminBillingView = (tab) => {
     const { data, loading } = ER.useAsync("adminPlans", async () => ER.check(await sb.from("plans").select("*").order("sort")) || []);
     if (loading) return ER.loading();
     return `<p class="muted small">${tt("plansHint")}</p>${(data || []).filter((p) => p.id !== "inactive").map((p) => `<form class="form card" id="planEdit-${esc(p.id)}" data-plan="${esc(p.id)}">
-      <h3>${esc(p.name)} <span class="muted small">${esc(p.id)}</span></h3><div class="grid3">
+      <h3>${esc(ER.planName(p))} <span class="muted small">${esc(p.id)}</span></h3><div class="grid3">
       ${ER.field(t("priceMonthly"), `<input name="pm" type="number" min="0" step="0.01" value="${esc(p.price_monthly ?? "")}">`, { hint: t("emptyOnRequest") })}
       ${ER.field(t("priceYearly"), `<input name="py" type="number" min="0" step="0.01" value="${esc(p.price_yearly ?? "")}">`)}
       ${ER.field(t("currency"), `<input name="cur" maxlength="3" pattern="[A-Za-z]{3}" dir="ltr" value="${esc(p.currency || "USD")}">`)}

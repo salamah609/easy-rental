@@ -117,7 +117,7 @@ function rentalForm(pre) {
         ${ER.field(t("customTotal"), `<input type="number" name="custom_amount" min="0" step="0.01" value="${r && r.pricing_mode === "custom" ? esc(r.rental_amount) : ""}">`)}
         ${ER.field(t("discount"), `<input type="number" name="discount" min="0" step="0.01" value="${v("discount", 0)}">`)}
         ${ER.field(t("deposit"), `<input type="number" name="deposit" min="0" step="0.01" value="${v("deposit", firstCar.deposit ?? "")}">`, { hint: t("depositHint") })}
-        ${ER.field(t("contractLanguage"), ER.select("contract_language", [["ar", "العربية"], ["en", "English"]], (r && r.contract_language) || S.company.locale || S.lang))}
+        ${ER.field(t("contractLanguage"), ER.langSelect("contract_language", (r && r.contract_language) || S.company.locale || S.lang))}
         ${ER.field(t("kmPerDay"), `<input type="number" name="km_per_day" min="0" value="${v("km_per_day", firstCar.km_per_day ?? st.default_km_per_day ?? 200)}">`, { hint: t("emptyUnlimited") })}
         ${ER.field(t("extraKmRate"), `<input type="number" name="extra_km_rate" min="0" step="0.01" value="${v("extra_km_rate", firstCar.extra_km_rate ?? st.default_extra_km_rate ?? 0.2)}">`)}
       </div>
@@ -467,30 +467,32 @@ ER.actions.voidPayment = async (el) => {
 ER.actions.receipt = async (el) => {
   const p = ER.check(await sb.from("payments").select("*").eq("id", el.dataset.id).single());
   const r = p.rental_id ? ER.check(await sb.from("rentals").select("*").eq("id", p.rental_id).single()) : null;
-  const co = S.company;
-  ER.sheet(t("receipt") + " #" + p.receipt_no, `<div id="receiptDoc" class="doc receipt" dir="${S.lang === "ar" ? "rtl" : "ltr"}">
+  const co = S.company, L = ER.docLang(el, r && r.contract_language); // document language: chosen, else the contract's
+  const doc = ER.inLang(L, () => `<div id="receiptDoc" class="doc receipt" dir="${ER.dir(L)}" lang="${L}">
     <div class="doc-head"><div>${co.logo_path ? `<img class="doc-logo" src="${esc(ER.publicUrl(co.logo_path))}" alt="">` : ""}<h2>${esc(co.name)}</h2><div>${esc(co.address || "")} ${esc(co.phone || "")}</div></div>
     <div class="doc-no">${tt("receipt")} <b>#${esc(p.receipt_no)}</b><br>${ER.fmtDateTime(p.paid_at)}</div></div>
     <table>${[[t("type"), tt("pk_" + p.kind)], [t("amount"), ER.money(p.amount, p.currency) + (p.currency !== ER.baseCur() ? ` (= ${ER.moneyText(p.amount_base)})` : "")],
       [t("paymentMethod"), tt("pm_" + p.method)], ...(r ? [[t("contract"), "#" + esc(r.contract_no)], [t("customer"), esc(r.customer_name)], [t("balance"), ER.money(ER.balance(r))]] : []),
       ...(p.reference ? [[t("reference"), esc(p.reference)]] : []), ...(p.voided_at ? [[t("status"), `<b>${tt("voided")}</b> — ${esc(p.void_reason)}`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>
-    <div class="sig"><div>${tt("receivedBy")}<br><br>${esc(ER.memberName(p.created_by))}</div></div></div>
-    <div class="row mt-s"><button class="btn" data-act="printEl" data-el="receiptDoc">🖨 ${tt("print")}</button><button class="btn sec" data-act="receiptPdf" data-id="${esc(p.id)}">📄 PDF</button>
+    <div class="sig"><div>${tt("receivedBy")}<br><br>${esc(ER.memberName(p.created_by))}</div></div></div>`);
+  ER.sheet(t("receipt") + " #" + p.receipt_no, `${ER.docLangBar("receipt", { id: p.id }, L)}${doc}
+    <div class="row mt-s"><button class="btn" data-act="printEl" data-el="receiptDoc">🖨 ${tt("print")}</button><button class="btn sec" data-act="receiptPdf" data-id="${esc(p.id)}" data-lang="${L}">📄 PDF</button>
     ${r && r.customer_phone ? `<button class="btn sec" data-act="sendMsg" data-key="payment_receipt" data-id="${esc(r.id)}" data-amount="${esc(ER.moneyText(p.amount, p.currency))}" data-receipt="${esc(p.receipt_no)}">💬 WhatsApp</button>` : ""}</div>`);
 };
-// receipt as a text PDF (same content as the printed receipt)
+// receipt as a text PDF (same content as the printed receipt), in the chosen document language
 ER.actions.receiptPdf = async (el) => {
   const p = ER.check(await sb.from("payments").select("*").eq("id", el.dataset.id).single());
   const r = p.rental_id ? ER.check(await sb.from("rentals").select("*").eq("id", p.rental_id).single()) : null;
-  const co = S.company, iso = (x) => "\u2066" + x + "\u2069";
-  await ER.textPdf({ lang: S.lang, title: `${t("receipt")} #${p.receipt_no} — ${co.name}`, author: co.name, footer: `${co.name} · ${t("receipt")} #${p.receipt_no}`, pageLabel: t("pdfPage"),
+  const co = S.company, iso = (x) => "\u2066" + x + "\u2069", L = ER.docLang(el, r && r.contract_language);
+  const model = ER.inLang(L, () => ({ lang: L, title: `${t("receipt")} #${p.receipt_no} — ${co.name}`, author: co.name, footer: `${co.name} · ${t("receipt")} #${p.receipt_no}`, pageLabel: t("pdfPage"),
     images: { logo: co.logo_path ? ER.publicUrl(co.logo_path) : null },
     blocks: [{ t: "header", logo: "logo", start: [{ text: co.name, size: 15, bold: true }, { text: [co.address, co.phone && iso(co.phone)].filter(Boolean).join(" · "), muted: true }],
       end: [{ text: t("receipt"), bold: true, size: 12 }, { text: iso("#" + p.receipt_no), bold: true, size: 14 }, { text: iso(ER.fmtDateTimeText(p.paid_at)), muted: true }] },
     { t: "kv", rows: [[t("type"), t("pk_" + p.kind)], [t("amount"), iso(ER.moneyText(p.amount, p.currency)) + (p.currency !== ER.baseCur() ? ` (= ${iso(ER.moneyText(p.amount_base))})` : ""), { bold: true }],
       [t("paymentMethod"), t("pm_" + p.method)], ...(r ? [[t("contract"), iso("#" + r.contract_no)], [t("customer"), r.customer_name || ""], [t("balance"), iso(ER.moneyText(ER.balance(r)))]] : []),
       ...(p.reference ? [[t("reference"), p.reference]] : []), ...(p.voided_at ? [[t("status"), `${t("voided")} — ${p.void_reason || ""}`]] : [])] },
-    { t: "sigs", items: [{ label: t("receivedBy"), name: ER.memberName(p.created_by) }] }] }, `receipt-${p.receipt_no}.pdf`, el);
+    { t: "sigs", items: [{ label: t("receivedBy"), name: ER.memberName(p.created_by) }] }] }));
+  await ER.textPdf(model, `receipt-${p.receipt_no}.pdf`, el);
 };
 ER.actions.printEl = (el) => { ER.$("#printArea").innerHTML = ER.$("#" + el.dataset.el).outerHTML; window.print(); };
 

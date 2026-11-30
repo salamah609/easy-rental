@@ -4,7 +4,9 @@
 (() => {
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
-const USER = { id: "u-owner", email: "owner@test.local", user_metadata: { name: "Owner" } };
+// account profile (user metadata) persists across reloads like a real Supabase account: tests read it back
+const savedMeta = (() => { try { return JSON.parse(localStorage.getItem("mock_user_meta") || "null"); } catch { return null; } })();
+const USER = { id: "u-owner", email: "owner@test.local", user_metadata: { name: "Owner", ...(savedMeta || {}) } };
 const CO = "c-1";
 const db = {
   companies: [{ id: CO, name: "Test Rentals", currency: "$", locale: "ar", plan: "trial", trial_ends_at: new Date(Date.now() + 10 * 864e5).toISOString(), subscription_ends_at: null,
@@ -236,7 +238,10 @@ window.supabase = {
         onAuthStateChange: (f) => { cb = f; return { data: { subscription: { unsubscribe() {} } } }; },
         signOut: async () => { localStorage.setItem("mock_logged_out", "1"); cb && cb("SIGNED_OUT", null); return { error: null }; },
         signInWithPassword: async () => { localStorage.removeItem("mock_logged_out"); setTimeout(() => cb && cb("SIGNED_IN", { user: USER }), 0); return { error: null }; },
-        signUp: async () => ({ data: { session: null }, error: null }), resetPasswordForEmail: async () => ({ error: null }), updateUser: async () => ({ error: null }),
+        signUp: async () => ({ data: { session: null }, error: null }), resetPasswordForEmail: async () => ({ error: null }), updateUser: async (attrs) => {
+          (window.__updateUser = window.__updateUser || []).push(attrs);
+          if (attrs && attrs.data) { USER.user_metadata = { ...USER.user_metadata, ...attrs.data }; localStorage.setItem("mock_user_meta", JSON.stringify(USER.user_metadata)); }
+          return { data: { user: USER }, error: null }; },
       },
       storage: { from: () => ({
         upload: async (path) => ({ data: { path }, error: null }),

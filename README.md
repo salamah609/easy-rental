@@ -35,6 +35,7 @@ Install once with `npm install` (Playwright's Chromium is needed for browser tes
 - `npm test`: business logic, time zones, translations, notification dispatcher (Node).
 - `node tests/e2e/smoke.js`: browser workflows with Playwright against an in-memory Supabase mock.
 - `npm run test:a11y`: accessibility audit (axe-core), Arabic/English, light/dark.
+- `npm run test:i18n`: Arabic/English interface: language switching and per-user persistence, RTL/LTR, untranslated text, documents, booking portal.
 - `npm run test:live`: the same workflow against the real Supabase project (needs network access and `E2E_EMAIL` / `E2E_PASSWORD`).
 - `tests/db/*.sql`: database security, logic and analytics. Run them in the Supabase SQL editor; each runs inside a transaction and rolls back.
 - GitHub Actions runs the first three on every push.

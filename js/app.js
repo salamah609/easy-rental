@@ -57,9 +57,13 @@ const allowed = (it) => (!it.perm || (Array.isArray(it.perm) ? ER.canAny(...it.p
 ER.navAllowed = (v) => { for (const g of NAV) for (const it of g.items) if (it.v === v) return allowed(it); return true; };
 const MOBILE_TABS = ["dashboard", "calendar", "rentals", "vehicles"];
 
-function langChip() { return `<button class="chip" data-act="lang" aria-label="Language">${S.lang === "ar" ? "EN" : "ع"}</button>`; }
-function applyLang() { document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr"; }
-ER.applyLang = applyLang;
+// AR/EN switch: shows the other language in its own script; announced as "Switch to English" / "التبديل إلى العربية"
+function langChip() {
+  const other = S.lang === "ar" ? "en" : "ar";
+  return `<button class="chip lang-chip" data-act="lang" lang="${other}" aria-label="${esc(ER.inLang(other, () => t("switchLanguage")))}" title="${esc(ER.inLang(other, () => t("switchLanguage")))}">${esc(ER.inLang(other, () => t("langShort")))}</button>`;
+}
+ER.langChip = langChip;
+const applyLang = () => ER.applyLang();
 
 // ---------------------------------------------------------------- auth & onboarding
 function renderAuth() {
@@ -222,7 +226,14 @@ ER.render = () => {
 };
 
 Object.assign(ER.actions, {
-  lang: () => { S.lang = S.lang === "ar" ? "en" : "ar"; ER.lsSet("er_lang", S.lang); applyLang(); ER.render(); },
+  lang: async () => {
+    const signedIn = !!(S.session && S.user && S.company);
+    if (!signedIn) S.langChosen = true; // saved to the account right after sign-in / company setup
+    const p = ER.setLang(S.lang === "ar" ? "en" : "ar", signedIn ? "account" : "device");
+    ER.render();
+    const el = $("[data-act=lang]"); if (el) el.focus({ preventScroll: true }); // keep keyboard focus on the switch
+    await p;
+  },
   authMode: (el) => { S.authMode = el.dataset.m; S.authMsg = ""; renderAuth(); },
   logout: async () => { ER.closeSheet(); S.company = null; S.memberships = []; await sb.auth.signOut(); },
   toggleNav: () => { S.navOpen = !S.navOpen; ER.render(); },
@@ -250,7 +261,7 @@ async function start() {
     await ER.loadMemberships();
     if (!S.memberships.length) { renderSetup(); return; }
     await ER.selectCompany(ER.lsGet("er_company"));
-    if (S.company && S.company.locale && !ER.lsGet("er_lang")) { S.lang = S.company.locale; applyLang(); }
+    await applyUserLang();
     // QR deep link: #/qr/<token> -> vehicle profile (only resolves for members of the owning company, via RLS)
     const r = ER.parseRoute();
     if (r.name === "qr" && r.id) {
@@ -264,6 +275,14 @@ async function start() {
   finally { starting = false; }
 }
 ER.start = start;
+// interface language after sign-in: a choice made on the sign-in screen just now is saved to the account; otherwise the
+// account's saved preference wins (it follows the user across devices); then this device's last choice; then the company default
+async function applyUserLang() {
+  const saved = ER.normLang((S.user.user_metadata || {}).lang);
+  if (S.langChosen) { S.langChosen = false; await ER.setLang(S.lang, "account"); return; }
+  const lang = saved || ER.normLang(ER.lsGet("er_lang")) || ER.normLang(S.company && S.company.locale) || "ar";
+  if (lang !== S.lang || saved !== lang) await ER.setLang(lang, saved ? "device" : "account");
+}
 
 async function boot() {
   applyLang();
