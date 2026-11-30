@@ -347,6 +347,33 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   d = await db();
   ok(d.notification_prefs.some((p) => p.email_enabled), "user enabled e-mail alerts");
 
+  // ---- staff phone numbers + WhatsApp alerts (needs the round-4 server update)
+  console.log("staff whatsapp");
+  await go("team/members"); await page.waitForTimeout(200);
+  ok(!(await page.locator("button[data-act=memberPhone]").count()), "phone column hidden without the server column");
+  await page.evaluate(async () => { window.__db.__staffPhone = true; await window.ER.reload(); });
+  await go("team/members"); await page.waitForTimeout(300);
+  await page.click("button[data-act=memberPhone] >> nth=0"); await page.waitForSelector("#memberPhoneForm");
+  await page.fill("#memberPhoneForm [name=phone]", "abc"); await page.click("#memberPhoneForm button[type=submit]"); await page.waitForTimeout(200);
+  ok(await page.locator("#memberPhoneForm").count() === 1, "invalid phone keeps the form open");
+  await page.fill("#memberPhoneForm [name=phone]", "+961 (70) 111-222"); await submit("#memberPhoneForm");
+  d = await db(); ok(d.memberships[0].phone === "+96170111222", "member phone saved (normalized)");
+  ok(/\+96170111222/.test(await mainText()), "team list shows the phone number");
+  await go("notifications"); await page.click("button[data-act=notifPrefs]"); await page.waitForSelector("#notifPrefsForm [name=wa_phone]");
+  ok(await page.inputValue("#notifPrefsForm [name=wa_phone]") === "+96170111222", "own number prefilled in alert preferences");
+  await page.check("#notifPrefsForm [name=wa_on]"); await page.selectOption("#notifPrefsForm [name=wa_prio]", "normal"); await submit("#notifPrefsForm");
+  d = await db(); let pref = d.notification_prefs.find((p) => p.user_id === "u-owner");
+  ok(pref && pref.whatsapp_enabled === true && pref.whatsapp_min_priority === "normal", "WhatsApp alerts opted in with minimum priority");
+  await page.click("button[data-act=notifPrefs]"); await page.waitForSelector("#notifPrefsForm [name=wa_phone]");
+  await page.fill("#notifPrefsForm [name=wa_phone]", ""); await page.click("#notifPrefsForm button[type=submit]"); await page.waitForTimeout(200);
+  ok(await page.locator("#notifPrefsForm").count() === 1, "opt-in without a number is refused");
+  await page.keyboard.press("Escape");
+  await go("settings/integrations"); await page.waitForTimeout(300);
+  ok(await page.locator("#setAutoWa [name=staff_alert_tpl]").count() === 1, "staff alert template setting available");
+  await page.check("#setAutoWa [name=staff_alert_on]"); await page.fill("#setAutoWa [name=staff_alert_tpl]", "staff_alert"); await submit("#setAutoWa");
+  d = await db(); ok(d.companies[0].settings.auto_whatsapp.staff_alert.enabled && d.companies[0].settings.auto_whatsapp.staff_alert.template === "staff_alert", "staff alert template saved");
+  ok(d.companies[0].settings.auto_whatsapp.return_reminder.enabled, "customer reminder settings kept");
+
   // ---- XSS: user-entered text must never execute
   console.log("xss");
   await page.evaluate(async () => {

@@ -105,7 +105,10 @@ function orPred1(p) {
 
 class Q {
   constructor(table) { this.table = table; this.filters = []; this.op = "select"; this.orders = []; this.lim = null; this.rng = null; this.sing = null; this.wantRows = true; this.countMode = null; this.head = false; }
-  select(cols, opts = {}) { if (this.op === "select") this.op = "select"; this.wantRows = true; this.countMode = opts.count || null; this.head = !!opts.head; this.embed = /companies\(\*\)/.test(cols || ""); return this; }
+  select(cols, opts = {}) {
+    // memberships.phone exists only after the round-4 server update (tests switch it on with db.__staffPhone)
+    if (this.table === "memberships" && /\bphone\b/.test(cols || "") && !db.__staffPhone) this.colErr = "column memberships.phone does not exist";
+    if (this.op === "select") this.op = "select"; this.wantRows = true; this.countMode = opts.count || null; this.head = !!opts.head; this.embed = /companies\(\*\)/.test(cols || ""); return this; }
   insert(v) { this.op = "insert"; this.payload = v; this.wantRows = false; return this; }
   update(v) { this.op = "update"; this.payload = v; this.wantRows = false; return this; }
   upsert(v, o = {}) { this.op = "upsert"; this.payload = v; this.onConflict = (o.onConflict || "id").split(","); this.wantRows = false; return this; }
@@ -129,6 +132,7 @@ class Q {
   then(res, rej) { return Promise.resolve().then(() => this.exec()).then(res, rej); }
   exec() {
     const T = db[this.table]; if (!T) return err("relation " + this.table + " does not exist");
+    if (this.colErr) return err(this.colErr, { code: "42703" });
     const match = (r) => this.filters.every((f) => f(r));
     let rows;
     if (this.op === "insert") {
@@ -205,6 +209,14 @@ const rpc = {
   admin_update_plan: (a) => { Object.assign(db.plans.find((x) => x.id === a.p_plan), { price_monthly: a.p_price_monthly, price_yearly: a.p_price_yearly, currency: a.p_currency,
     max_vehicles: a.p_max_vehicles, max_users: a.p_max_users, max_branches: a.p_max_branches, features: a.p_features }); return null; },
   admin_update_platform_settings: ({ p_card, p_bank, p_support }) => { db.platform_settings[0] = { id: 1, card_payments_enabled: p_card, bank_instructions: p_bank, support_contact: p_support }; return null; },
+  set_member_phone: ({ p_user, p_phone }) => {
+    if (!db.__staffPhone) throw new Error("no rpc");
+    const v = p_phone ? String(p_phone).replace(/[\s().-]/g, "") : null;
+    if (v && !/^\+?[0-9]{6,15}$/.test(v)) throw Object.assign(new Error("invalid phone number"), { hint: "invalid_phone" });
+    const m = db.memberships.find((x) => x.user_id === p_user);
+    if ((m.phone || null) !== v) { m.phone = v; db.notification_prefs.filter((p) => p.user_id === p_user).forEach((p) => { p.whatsapp_enabled = false; p.whatsapp_opt_in_at = null; }); }
+    return v;
+  },
   set_installment_plan: ({ p_rental, p_rows }) => {
     if (!db.rental_installments) throw new Error("no table");
     const r = db.rentals.find((x) => x.id === p_rental);

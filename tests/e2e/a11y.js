@@ -30,12 +30,13 @@ const server = http.createServer((req, res) => {
     db.rental_installments = [{ id: "i1", company_id: "c-1", rental_id: "r1", seq: 1, due_date: "2026-01-01", amount: 60 }];
     db.plans.push({ id: "professional", name: "Professional", max_vehicles: 60, max_users: 15, max_branches: 5, features: ["reports"], price_monthly: 49, price_yearly: 490, currency: "USD", sort: 2, is_public: true });
     db.platform_settings = [{ id: 1, card_payments_enabled: true, bank_instructions: "IBAN", support_contact: "help" }];
+    db.__staffPhone = true; db.memberships[0].phone = "+96170111222";
     db.subscription_invoices = [{ id: "inv1", company_id: "c-1", invoice_no: 1, plan_id: "professional", cycle: "monthly", amount: 49, currency: "USD", status: "open", provider: "manual", created_at: new Date().toISOString() }];
     await window.ER.reload();
   });
   const axeSrc = fs.readFileSync(AXE, "utf8");
   const routes = ["dashboard", "calendar", "rentals", "rentals/r1", "rentals/r1/payments", "customers", "customers/cu1", "vehicles", "vehicles/car1", "maintenance", "insurance",
-    "finance/overview", "reports/vehicles", "notifications", "team/roles", "settings/company", "settings/rental", "settings/subscription", "finance/installments", "admin/invoices", "admin/plans", "admin/platform"];
+    "finance/overview", "reports/vehicles", "notifications", "team/roles", "settings/company", "settings/rental", "settings/subscription", "finance/installments", "admin/invoices", "admin/plans", "admin/platform", "team/members", "settings/integrations"];
   for (const lang of ["ar", "en"]) {
     if (lang === "en") { await page.click("[data-act=lang]"); await page.waitForTimeout(200); }
     for (const rt of routes) {

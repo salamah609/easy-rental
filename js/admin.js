@@ -55,12 +55,44 @@ Object.assign(ER.actions, {
       <fieldset><legend>${tt("channels")}</legend><label class="check"><input type="checkbox" checked disabled> ${tt("inApp")}</label>
         ${S.capabilities && S.capabilities.delivery ? `<label class="check"><input type="checkbox" name="email" ${S.prefs && S.prefs.email_enabled ? "checked" : ""}> ${tt("emailChannel")} <span class="muted small">(${esc(S.user.email || "")})</span></label>
           <p class="muted small">${tt("emailChannelNote")}</p>` : `<input type="hidden" name="email" value=""><p class="muted small">${tt("channelsNote")}</p>`}</fieldset>
+      ${S.capabilities && S.capabilities.staffPhone ? waPrefsFieldset() : ""}
       <button class="btn block" type="submit">${tt("save")}</button></form>`);
   },
 });
+// WhatsApp alerts to the member's own phone (opt-in; the server records the consent time and drops it if the number changes)
+const WA_PRIOS = ["low", "normal", "high", "critical"];
+function waPrefsFieldset() {
+  const me = S.members.find((m) => m.user_id === S.user.id) || {}, p = S.prefs || {};
+  return `<fieldset><legend>WhatsApp</legend>
+    ${ER.field(t("myMobile"), `<input name="wa_phone" type="tel" inputmode="tel" dir="ltr" maxlength="24" autocomplete="tel" value="${esc(me.phone || "")}" placeholder="+961 70 123 456">`, { hint: t("myMobileHint") })}
+    <label class="check"><input type="checkbox" name="wa_on" ${p.whatsapp_enabled ? "checked" : ""}> ${tt("waAlertsOptIn")}</label>
+    ${ER.field(t("waMinPriority"), ER.select("wa_prio", WA_PRIOS.map((k) => [k, t("pr_" + k)]), p.whatsapp_min_priority || "high"))}
+    <p class="muted small">${tt("waAlertsNote")}${p.whatsapp_opt_in_at ? " · " + tt("optedInOn") + " " + ER.fmtDateTime(p.whatsapp_opt_in_at) : ""}</p></fieldset>`;
+}
+ER.normPhone = (v) => String(v || "").replace(/[\s().-]/g, "");
+ER.actions.memberPhone = (el) => {
+  const m = S.members.find((x) => x.user_id === el.dataset.id); if (!m) return;
+  ER.sheet(`${t("editPhone")} — ${m.display_name || ""}`, `<form class="form" id="memberPhoneForm" data-id="${esc(m.user_id)}">
+    ${ER.field(t("phone"), `<input name="phone" type="tel" inputmode="tel" dir="ltr" maxlength="24" value="${esc(m.phone || "")}" placeholder="+961 70 123 456">`, { hint: t("memberPhoneHint") })}
+    <p class="form-err hidden" role="alert"></p><button class="btn block" type="submit">${tt("save")}</button></form>`);
+};
+ER.forms.memberPhoneForm = async (f) => {
+  const ph = ER.normPhone(f.phone.value);
+  if (ph && !/^\+?[0-9]{6,15}$/.test(ph)) throw new Error(t("invalidPhone"));
+  const v = ER.check(await sb.rpc("set_member_phone", { p_company: S.company.id, p_user: f.dataset.id, p_phone: ph || null }));
+  const m = S.members.find((x) => x.user_id === f.dataset.id); if (m) m.phone = v;
+  ER.closeSheet(); ER.toast(t("saved"), "ok"); ER.render();
+};
 ER.forms.notifPrefsForm = async (f) => {
   const on = new Set(ER.$$("input[name=t]:checked", f).map((x) => x.value));
   const row = { company_id: S.company.id, user_id: S.user.id, muted_types: NOTIF_TYPES.filter((k) => !on.has(k)), email_enabled: !!f.email.checked, updated_at: new Date().toISOString() };
+  if (f.wa_phone) {
+    const me = S.members.find((m) => m.user_id === S.user.id) || {}, ph = ER.normPhone(f.wa_phone.value);
+    if (ph && !/^\+?[0-9]{6,15}$/.test(ph)) throw new Error(t("invalidPhone"));
+    if (f.wa_on.checked && !ph) throw new Error(t("phoneRequiredForWa"));
+    if ((ph || null) !== (me.phone || null)) { me.phone = ER.check(await sb.rpc("set_member_phone", { p_company: S.company.id, p_user: S.user.id, p_phone: ph || null })); }
+    row.whatsapp_enabled = f.wa_on.checked; row.whatsapp_min_priority = f.wa_prio.value;
+  }
   S.prefs = ER.check(await sb.from("notification_prefs").upsert(row, { onConflict: "company_id,user_id" }).select().single());
   ER.closeSheet(); ER.updateBell(); ER.render(); ER.toast(t("saved"), "ok");
 };
@@ -90,6 +122,7 @@ function viewTeam(route) {
           ? ER.select("role", (ER.isOwner() ? ["owner", ...ROLES] : ROLES).map((r) => [r, t("role_" + r)]), m.role, `data-change="memberRole" data-id="${esc(m.user_id)}" aria-label="${tt("role")}"`) : tt("role_" + m.role) },
         { key: "branch", label: t("branch"), sort: false, render: (m) => ER.canWrite("team.manage") && m.user_id !== S.user.id && m.role !== "owner" && S.branches.length > 1
           ? ER.select("branch", [["", t("allBranches")], ...S.branches.map((b) => [b.id, b.name])], m.branch_id, `data-change="memberBranch" data-id="${esc(m.user_id)}" aria-label="${tt("branch")}"`) : esc((ER.branchById(m.branch_id) || {}).name || t("allBranches")) },
+        ...(S.capabilities && S.capabilities.staffPhone ? [{ key: "phone", label: t("phone"), render: (m) => `${m.phone ? `<a href="tel:${esc(m.phone)}" dir="ltr">${esc(m.phone)}</a>` : `<span class="muted">—</span>`}${(ER.canWrite("team.manage") && (m.role !== "owner" || ER.isOwner())) || m.user_id === S.user.id ? ` <button class="btn xs ghost" data-act="memberPhone" data-id="${esc(m.user_id)}" aria-label="${tt("editPhone")}">✏️</button>` : ""}` }] : []),
         { key: "created_at", label: t("joinedOn"), render: (m) => ER.fmtDate(m.created_at) },
         { key: "act", label: "", sort: false, render: (m) => ER.can("team.manage") && m.user_id !== S.user.id && (m.role !== "owner" || ER.isOwner()) ? `<button class="btn xs danger-ghost" data-act="delMember" data-id="${esc(m.user_id)}">${tt("remove")}</button>` : "" }] })}
     ${S.invites.length ? `<h3>${tt("pendingInvites")}</h3><ul class="plain">${S.invites.map((i) => { const link = inviteBase + "?invite=" + i.token;
@@ -310,8 +343,9 @@ Content-Type: application/json
   return `<div class="page-head"><h1>${tt("nav_settings")}</h1></div><div class="settings-layout"><nav class="settings-nav" aria-label="${tt("nav_settings")}">${visible.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="${ER.href("settings/" + k)}">${esc(l)}</a>`).join("")}</nav><section>${body}</section></div>`;
 }
 // e-mail alerts (Resend) and automatic customer WhatsApp reminders (Cloud API templates)
-const AUTO_WA = ["return_reminder", "overdue_notice", "payment_reminder"];
-const WA_PARAMS = { return_reminder: "{{1}} customer, {{2}} car, {{3}} return date", overdue_notice: "{{1}} customer, {{2}} car, {{3}} return date", payment_reminder: "{{1}} customer, {{2}} balance, {{3}} contract no." };
+const AUTO_WA_CUSTOMER = ["return_reminder", "overdue_notice", "payment_reminder"];
+const autoWaKeys = () => (S.capabilities && S.capabilities.staffPhone ? [...AUTO_WA_CUSTOMER, "staff_alert"] : AUTO_WA_CUSTOMER);
+const WA_PARAMS = { return_reminder: "{{1}} customer, {{2}} car, {{3}} return date", overdue_notice: "{{1}} customer, {{2}} car, {{3}} return date", payment_reminder: "{{1}} customer, {{2}} balance, {{3}} contract no.", staff_alert: "{{1}} company, {{2}} alert text" };
 function deliveryBlocks(integrations, can) {
   const em = integrations.find((x) => x.provider === "email_resend"), wa = integrations.find((x) => x.provider === "whatsapp_cloud");
   const auto = ER.settings().auto_whatsapp || {};
@@ -324,7 +358,7 @@ function deliveryBlocks(integrations, can) {
     ${can ? `<div class="row end">${em ? `<button type="button" class="btn danger-ghost" data-act="removeIntegration" data-p="email_resend">${tt("remove")}</button>` : ""}<button class="btn" type="submit">${tt("save")}</button></div>` : ""}</form>
   <form class="form card" id="setAutoWa"><h3>${tt("autoWhatsapp")}</h3><p class="muted small">${tt("autoWhatsappHint")}</p>
     ${wa && wa.configured ? "" : `<div class="banner">${tt("autoWhatsappNeedsApi")}</div>`}
-    <fieldset ${can && wa && wa.configured ? "" : "disabled"}>${AUTO_WA.map((k) => { const c = auto[k] || {};
+    <fieldset ${can && wa && wa.configured ? "" : "disabled"}>${autoWaKeys().map((k) => { const c = auto[k] || {};
       return `<div class="grid3"><label class="check"><input type="checkbox" name="${k}_on" ${c.enabled ? "checked" : ""}> ${tt("msg_" + k)}</label>
         ${ER.field(t("metaTemplateName"), `<input name="${k}_tpl" maxlength="100" dir="ltr" value="${esc(c.template || "")}" placeholder="${k}">`, { hint: WA_PARAMS[k] })}
         ${ER.field(t("templateLanguage"), `<input name="${k}_lang" maxlength="10" dir="ltr" value="${esc(c.lang_ar || "ar")}">`)}</div>`; }).join("")}</fieldset>
@@ -345,7 +379,7 @@ Object.assign(ER.forms, {
   },
   setAutoWa: async (f) => {
     const auto = {};
-    for (const k of AUTO_WA) {
+    for (const k of autoWaKeys()) {
       const on = f.elements[k + "_on"].checked, tpl = f.elements[k + "_tpl"].value.trim();
       if (on && !/^[a-z0-9_]{1,100}$/.test(tpl)) throw new Error(t("templateNameInvalid") + ": " + t("msg_" + k));
       auto[k] = { enabled: on, template: tpl, lang_ar: f.elements[k + "_lang"].value.trim() || "ar", lang_en: "en" };

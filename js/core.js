@@ -133,6 +133,8 @@ ER.errMsg = (e) => {
   if (hint === "plan_feature") return t("errPlanFeature");
   if (hint === "exceeds_deposit") return t("exceedsDeposit");
   if (hint === "exceeds_paid") return t("exceedsPaid");
+  if (hint === "phone_required") return t("phoneRequiredForWa");
+  if (hint === "invalid_phone") return t("invalidPhone");
   if (code === "23505") return t("errDuplicate");
   if (code === "42501" || /row-level security|permission denied/.test(msg)) return t("errForbidden");
   if (code === "23514") return t("errInvalid") + (msg ? ": " + msg : "");
@@ -203,7 +205,10 @@ ER.loadCompanyData = async () => {
   // optional server features: shown only once their migration is applied (see supabase/pending/)
   const probe = (table) => sb.from(table).select("id", { count: "exact", head: true }).eq("company_id", cid).limit(1).then((r) => !r.error, () => false);
   const [delivery, installments, billing] = await Promise.all([probe("notification_deliveries"), probe("rental_installments"), probe("subscription_invoices")]);
-  S.capabilities = { delivery, installments, billing };
+  // staff phone numbers (round 4): the column exists only after the server update
+  const phones = await sb.from("memberships").select("user_id, phone").eq("company_id", cid).then((r) => (r.error ? null : r.data), () => null);
+  if (phones) { const byId = new Map(phones.map((x) => [x.user_id, x.phone])); S.members.forEach((m) => { m.phone = byId.get(m.user_id) || null; }); }
+  S.capabilities = { delivery, installments, billing, staffPhone: !!phones };
   // open bookings + rentals returned in the last 60 days (older history is queried on demand)
   S.open = S.open.filter((r) => r.status !== "cancelled");
 };

@@ -330,6 +330,15 @@ const D = {
   subscriptionNote: ["To upgrade or renew, contact us. Online payment will be added soon.", "للترقية أو التجديد تواصل معنا. سيُضاف الدفع أونلاين قريباً."],
   // platform admin
   adminHint: ["Platform overview: companies, plans and usage only. Tenant data stays private.", "نظرة على المنصة: الشركات والخطط والاستخدام فقط. بيانات الشركات تبقى خاصة."], created: ["Created", "أُنشئت"], dates: ["Dates", "التواريخ"], emptyNoExpiry: ["Empty = no end date", "فارغ = بدون تاريخ نهاية"],
+  // staff phones + WhatsApp alerts (round 4)
+  myMobile: ["My mobile number (WhatsApp)", "رقم هاتفي (واتساب)"], myMobileHint: ["International format, e.g. +961 70 123 456", "بالصيغة الدولية، مثل ‎+961 70 123 456"],
+  waAlertsOptIn: ["Send me alerts on WhatsApp (I agree to receive them on this number)", "أرسل لي التنبيهات عبر واتساب (أوافق على استلامها على هذا الرقم)"],
+  waMinPriority: ["Only alerts of this priority or higher", "فقط التنبيهات بهذه الأولوية أو أعلى"],
+  waAlertsNote: ["Sent from the company's WhatsApp Business number once the manager enables staff alerts. Changing your number turns this off until you agree again.", "تُرسل من رقم واتساب للأعمال الخاص بالشركة بعد أن يفعّل المدير تنبيهات الموظفين. تغيير رقمك يوقف ذلك حتى توافق من جديد."],
+  optedInOn: ["agreed on", "تمت الموافقة في"], editPhone: ["Edit phone number", "تعديل رقم الهاتف"],
+  memberPhoneHint: ["Changing a colleague's number turns off their WhatsApp alerts until they agree again.", "تغيير رقم زميل يوقف تنبيهات واتساب له حتى يوافق من جديد."],
+  invalidPhone: ["Enter a valid phone number", "أدخل رقم هاتف صحيحاً"], phoneRequiredForWa: ["Add your mobile number to receive WhatsApp alerts", "أضف رقم هاتفك لاستلام تنبيهات واتساب"],
+  msg_staff_alert: ["Staff alerts", "تنبيهات الموظفين"],
   pdfPage: ["Page {n} of {total}", "صفحة {n} من {total}"],
   // subscription billing (round 4)
   companies: ["Companies", "الشركات"], invoices: ["Invoices", "الفواتير"], plansPricing: ["Plans & pricing", "الباقات والأسعار"], platformSettings: ["Platform settings", "إعدادات المنصة"],
