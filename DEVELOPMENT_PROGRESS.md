@@ -28,6 +28,11 @@ Production Supabase: round-1 migrations applied (listed below); nothing changed 
 
 **How to run tests:** `npm install` · `npm test` · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:live` (needs network + test account) · `tests/db/*.sql` in the SQL editor (rolls back).
 
+## Round 4 (in progress, 2026-11-30)
+Server changes for this round are in `supabase/pending/20261202000000_round4.sql` (apply after the two earlier pending files). Each section is verified on the production schema inside rolled-back transactions; the UI enables each feature only when its table exists.
+
+- **Phase 1 — Installments & revenue recognition: done (pending server install).** Monthly payment plans on bookings (count, first due date, optional upfront; equal amounts with the rounding remainder on the last; month-end clamping), payments allocated to installments by due date (paid / partly paid / due soon / overdue / upcoming), "pay next / pay overdue" buttons, plan editing and removal, automatic re-planning after extensions, finance tab of open installments with WhatsApp reminders, overdue-installments KPI. Company setting to recognise revenue on completion (default) or spread daily across the months a rental covers, in the finance summary, monthly chart and vehicle profitability. Customer-credits tab for cancelled bookings with unrefunded money (works now, no server change). Tests: 3 new unit tests (schedules, allocation, recognition), 12 new browser checks, rolled-back DB probe (plans, overdue = 500, daily revenue = 800/1800, isolation from other companies and the maintenance role).
+
 ## Phase 1 — Audit (done)
 
 **Starting point**

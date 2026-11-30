@@ -244,7 +244,8 @@ function viewSettings(route) {
       ${ER.field(t("graceMinutes"), `<input name="grace_minutes" type="number" min="0" max="600" value="${v(st.grace_minutes ?? 60)}">`, { hint: t("graceHint") })}
       ${ER.field(t("latePolicy"), ER.select("late_mode", [["hourly", t("late_hourly")], ["daily", t("late_daily")], ["none", t("late_none")]], lp.mode))}
       ${ER.field(t("lateHourlyFee"), `<input name="late_hourly_fee" type="number" min="0" step="0.01" value="${v(lp.hourly_fee ?? "")}">`, { hint: t("lateHourlyHint") })}
-      ${ER.field(t("fuelChargePerEighth"), `<input name="fuel_charge_per_eighth" type="number" min="0" step="0.01" value="${v(st.fuel_charge_per_eighth ?? "")}">`)}</div>
+      ${ER.field(t("fuelChargePerEighth"), `<input name="fuel_charge_per_eighth" type="number" min="0" step="0.01" value="${v(st.fuel_charge_per_eighth ?? "")}">`)}
+      ${S.capabilities && S.capabilities.installments ? ER.field(t("revenueRecognition"), ER.select("revenue_recognition", [["completion", t("recCompletion")], ["daily", t("recDaily")]], st.revenue_recognition || "completion"), { hint: t("revenueRecognitionHint") }) : ""}</div>
       <p class="muted small">${tt("contractNumbering")}: #${esc(c.next_contract_no)} · ${tt("receiptNumbering")}: #${esc(c.next_receipt_no)}</p></fieldset>${save}</form>`;
   } else if (tab === "reminders") body = `<form class="form card" id="setReminders"><fieldset ${can ? "" : "disabled"}><div class="grid2">
       ${ER.field(t("insuranceReminderDays"), `<input name="insurance_reminder_days" pattern="[0-9 ,]+" dir="ltr" value="${v((st.insurance_reminder_days || [30, 15, 7, 1]).join(", "))}">`, { hint: t("insuranceReminderHint") })}
@@ -382,7 +383,8 @@ Object.assign(ER.forms, {
       { locale: f.locale.value, timezone: f.timezone.value.trim() || "Asia/Beirut", currency: f.currency.value.trim() });
   },
   setRental: (f) => saveSettings({ default_km_per_day: ER.optNum(f.default_km_per_day.value), default_extra_km_rate: ER.optNum(f.default_extra_km_rate.value), grace_minutes: num(f.grace_minutes.value),
-    late_policy: { mode: f.late_mode.value, hourly_fee: ER.optNum(f.late_hourly_fee.value) }, fuel_charge_per_eighth: ER.optNum(f.fuel_charge_per_eighth.value) }),
+    late_policy: { mode: f.late_mode.value, hourly_fee: ER.optNum(f.late_hourly_fee.value) }, fuel_charge_per_eighth: ER.optNum(f.fuel_charge_per_eighth.value),
+    ...(f.revenue_recognition ? { revenue_recognition: f.revenue_recognition.value } : {}) }),
   setReminders: (f) => {
     const days = [...new Set(f.insurance_reminder_days.value.split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 365))].sort((a, b) => b - a);
     if (!days.length) throw new Error(t("errInvalid"));

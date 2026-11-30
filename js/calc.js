@@ -227,7 +227,73 @@ function zonedToIso(local, tz) {
 const isoAddDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const isoDow = (iso) => (new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7;
 
-const calc = { tzOffset, zonedParts, zonedToIso, isoAddDays, isoDow, duration, autoMode, price, lateFee, mileage, sumCharges, rentalTotal, ledger, toBase, fromBase, depreciation,
+// ---- installments (monthly payment plans)
+// Same day each month; clamps to the month's last day (31 Jan -> 28/29 Feb -> 31 Mar).
+function addMonthsIso(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
+}
+// Number of monthly installments that covers a rental period (at least 1).
+const monthsCovering = (days) => Math.max(1, Math.ceil(num(days) / 30));
+/**
+ * Split `total` into `count` monthly installments starting on `firstDue` (YYYY-MM-DD).
+ * Amounts are equal to the cent; the rounding remainder goes to the last installment so the sum is exact.
+ * An optional `upfront` amount becomes installment #1 and the rest is split over the remaining ones.
+ */
+function installmentPlan({ total, count, firstDue, upfront = 0 }) {
+  total = round2(total); count = Math.max(1, Math.min(60, Math.floor(num(count)) || 1));
+  const rows = [];
+  let rest = total, n = count, seq = 1;
+  if (num(upfront) > 0 && count > 1) {
+    const u = round2(Math.min(num(upfront), total));
+    rows.push({ seq: seq++, due_date: firstDue, amount: u }); rest = round2(total - u); n = count - 1;
+  }
+  const each = Math.floor((rest / n) * 100) / 100;
+  for (let i = 0; i < n; i++) {
+    const amount = i === n - 1 ? round2(rest - each * (n - 1)) : each;
+    rows.push({ seq, due_date: addMonthsIso(firstDue, seq - 1), amount }); seq++;
+  }
+  return rows;
+}
+/**
+ * Allocate what was paid toward the rental (paid_total, base currency) to installments in due-date order.
+ * Returns rows with paid, remaining and state (paid | partial | overdue | due | upcoming), plus totals.
+ * `dueSoonDays`: installments due within this many days are "due".
+ */
+function allocateInstallments(rows, paidTotal, todayIso, dueSoonDays = 7) {
+  let left = Math.max(0, round2(paidTotal));
+  const out = [...rows].sort((a, b) => a.due_date.localeCompare(b.due_date) || a.seq - b.seq).map((r) => {
+    const paid = round2(Math.min(left, num(r.amount))); left = round2(left - paid);
+    const remaining = round2(num(r.amount) - paid);
+    const days = Math.round((ms(r.due_date + "T00:00:00Z") - ms(todayIso + "T00:00:00Z")) / DAY);
+    const state = remaining <= 0.009 ? "paid" : days < 0 ? "overdue" : paid > 0 ? "partial" : days <= dueSoonDays ? "due" : "upcoming";
+    return { ...r, paid, remaining, state, days };
+  });
+  const overdue = round2(out.filter((r) => r.state === "overdue").reduce((s, r) => s + r.remaining, 0));
+  const next = out.find((r) => r.remaining > 0.009) || null;
+  return { rows: out, overdue, next, credit: left, scheduled: round2(out.reduce((s, r) => s + num(r.amount), 0)) };
+}
+
+/**
+ * Revenue recognised from one rental inside [from, to) (ISO instants).
+ * mode "completion": the whole final total when the rental is returned inside the period.
+ * mode "daily": the amount spread evenly over the rental's time; active rentals use the expected total up to now.
+ */
+function recognizedRevenue(r, from, to, mode = "completion", nowMs = Date.now()) {
+  if (r.status === "cancelled" || r.status === "reserved") return 0;
+  const amount = r.status === "returned" ? num(r.total) : rentalTotal({ rentalAmount: r.rental_amount, discount: r.discount, charges: r.charges,
+    extraKmCharge: r.extra_km_charge, lateFee: r.late_fee });
+  if (mode !== "daily") return r.status === "returned" && ms(r.actual_return_at) >= ms(from) && ms(r.actual_return_at) < ms(to) ? round2(amount) : 0;
+  const s = ms(r.pickup_at), e = r.status === "returned" ? ms(r.actual_return_at) : Math.max(ms(r.return_due_at), s + 1);
+  if (e <= s) return 0;
+  const lo = Math.max(s, ms(from)), hi = Math.min(e, ms(to), r.status === "returned" ? Infinity : Math.max(nowMs, s));
+  return hi > lo ? round2(amount * (hi - lo) / (e - s)) : 0;
+}
+
+const calc = { addMonthsIso, monthsCovering, installmentPlan, allocateInstallments, recognizedRevenue, tzOffset, zonedParts, zonedToIso, isoAddDays, isoDow, duration, autoMode, price, lateFee, mileage, sumCharges, rentalTotal, ledger, toBase, fromBase, depreciation,
   overlaps, conflicts, reminderBucket, maintenanceStatus, fillTemplate, waNumber, round2, HOUR, DAY };
 if (typeof module !== "undefined" && module.exports) module.exports = calc;
 else { root.ER = root.ER || {}; root.ER.calc = calc; }

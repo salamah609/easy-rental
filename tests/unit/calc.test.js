@@ -154,3 +154,46 @@ test("time zones: company wall clock, independent of the machine time zone", () 
   assert.equal(c.isoAddDays("2026-02-28", 1), "2026-03-01");
   assert.equal(c.isoDow("2026-11-30"), 0, "Monday");
 });
+
+test("installments: month arithmetic and schedules sum exactly", () => {
+  assert.equal(c.addMonthsIso("2026-01-31", 1), "2026-02-28");
+  assert.equal(c.addMonthsIso("2028-01-31", 1), "2028-02-29", "leap year");
+  assert.equal(c.addMonthsIso("2026-01-31", 2), "2026-03-31");
+  assert.equal(c.addMonthsIso("2026-11-15", 3), "2027-02-15");
+  assert.equal(c.monthsCovering(29), 1); assert.equal(c.monthsCovering(61), 3);
+  const p = c.installmentPlan({ total: 1000, count: 3, firstDue: "2026-01-31" });
+  assert.deepEqual(p.map((x) => x.amount), [333.33, 333.33, 333.34]);
+  assert.deepEqual(p.map((x) => x.due_date), ["2026-01-31", "2026-02-28", "2026-03-31"]);
+  const u = c.installmentPlan({ total: 1000, count: 3, firstDue: "2026-01-10", upfront: 400 });
+  assert.deepEqual(u.map((x) => x.amount), [400, 300, 300]);
+  for (const [total, count] of [[0.05, 3], [99.99, 7], [12345.67, 12], [1, 1]]) {
+    const s = c.installmentPlan({ total, count, firstDue: "2026-05-01" });
+    assert.equal(c.round2(s.reduce((a, x) => a + x.amount, 0)), total, `sum ${total}/${count}`);
+    assert.ok(s.every((x) => x.amount >= 0));
+  }
+});
+
+test("installments: payments allocated by due date with states", () => {
+  const rows = c.installmentPlan({ total: 900, count: 3, firstDue: "2026-01-01" });
+  const a = c.allocateInstallments(rows, 450, "2026-02-15");
+  assert.deepEqual(a.rows.map((r) => r.state), ["paid", "overdue", "upcoming"]);
+  assert.deepEqual(a.rows.map((r) => r.paid), [300, 150, 0]);
+  assert.equal(a.overdue, 150); assert.equal(a.next.seq, 2);
+  assert.equal(c.allocateInstallments(rows, 450, "2025-12-31").rows[1].state, "partial");
+  assert.equal(c.allocateInstallments(rows, 0, "2026-02-25").rows[2].state, "due", "within 7 days");
+  const over = c.allocateInstallments(rows, 1000, "2026-06-01");
+  assert.ok(over.rows.every((r) => r.state === "paid")); assert.equal(over.credit, 100); assert.equal(over.next, null);
+});
+
+test("revenue recognition: completion vs daily pro-rata", () => {
+  const r = { status: "returned", total: 3100, pickup_at: "2026-01-01T00:00:00Z", actual_return_at: "2026-02-01T00:00:00Z", return_due_at: "2026-02-01T00:00:00Z" };
+  assert.equal(c.recognizedRevenue(r, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z", "completion"), 0, "returned in February");
+  assert.equal(c.recognizedRevenue(r, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", "completion"), 3100);
+  assert.equal(c.recognizedRevenue(r, "2026-01-01T00:00:00Z", "2026-01-11T00:00:00Z", "daily"), 1000, "10 of 31 days");
+  const a = { status: "active", rental_amount: 310, discount: 0, charges: [], pickup_at: "2026-01-01T00:00:00Z", return_due_at: "2026-02-01T00:00:00Z" };
+  assert.equal(c.recognizedRevenue(a, "2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z", "daily", Date.parse("2026-01-11T00:00:00Z")), 100, "only up to now");
+  assert.equal(c.recognizedRevenue({ ...a, status: "reserved" }, "2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z", "daily"), 0);
+  // daily recognition over consecutive months adds up to the total
+  const months = ["2026-01-01", "2026-02-01", "2026-03-01"].map((d) => d + "T00:00:00Z");
+  assert.equal(c.round2(c.recognizedRevenue(r, months[0], months[1], "daily") + c.recognizedRevenue(r, months[1], months[2], "daily")), 3100);
+});

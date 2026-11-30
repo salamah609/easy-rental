@@ -182,6 +182,13 @@ const rpc = {
   public_company_profile: () => ({ name: "Test Rentals", currency: "$", locale: "ar", phone: "01", branches: [{ id: "b-1", name: "Main" }], min_lead_hours: 2 }),
   public_available_cars: () => db.cars.filter((c) => c.public_listing && c.status !== "sold"),
   public_submit_booking: () => uid(),
+  set_installment_plan: ({ p_rental, p_rows }) => {
+    if (!db.rental_installments) throw new Error("no table");
+    const r = db.rentals.find((x) => x.id === p_rental);
+    db.rental_installments = db.rental_installments.filter((x) => x.rental_id !== p_rental)
+      .concat(p_rows.map((x) => ({ id: uid(), company_id: r.company_id, rental_id: p_rental, seq: x.seq, due_date: x.due_date, amount: Number(x.amount) })));
+    return p_rows.length;
+  },
 };
 window.supabase = {
   createClient() {

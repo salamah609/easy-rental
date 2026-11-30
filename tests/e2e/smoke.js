@@ -220,6 +220,45 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   d = await db();
   ok(d.companies[0].settings.grace_minutes === 45 && d.companies[0].settings.exchange_rates.LBP === 89500, "settings saved without losing other keys");
 
+  // ---- installments (needs the round-4 server update: the mock gets the table here)
+  console.log("installments");
+  await go("finance/overview");
+  ok(!(await page.locator('a[href="#/finance/installments"]').count()), "installments tab hidden without the server table");
+  await page.evaluate(async () => { window.__db.rental_installments = []; await window.ER.reload(); });
+  await go("rentals"); await page.click(".page-head button[data-act=newRental]"); await page.waitForSelector("#rentalForm");
+  d = await db();
+  await page.selectOption("#rentalForm [name=customer_id]", d.customers[0].id);
+  const m0 = new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10), m2 = new Date(Date.now() + 70 * 864e5).toISOString().slice(0, 10);
+  await page.fill("#rentalForm [name=pickup_at]", m0 + "T10:00"); await page.fill("#rentalForm [name=return_due_at]", m2 + "T10:00");
+  await page.dispatchEvent("#rentalForm [name=return_due_at]", "change");
+  await page.click("#rentalForm button[data-act=planMode][data-v=monthly]"); await page.waitForTimeout(150);
+  ok(/#2/.test(await page.locator("#rentalSum").innerText()) && !/#3/.test(await page.locator("#rentalSum").innerText()), "plan preview: 60 days → 2 installments");
+  await submit("#rentalForm"); await page.waitForTimeout(300);
+  d = await db();
+  const mr = d.rentals.find((r) => r.start_date >= m0 || (r.pickup_at && r.pickup_at.slice(0, 10) >= m0));
+  const plan = d.rental_installments.filter((i) => i.rental_id === mr.id);
+  ok(plan.length === 2 && Math.abs(plan.reduce((a, i) => a + i.amount, 0) - mr.rental_amount) < 0.01, `plan saved: 2 installments summing to the booking total (${mr.rental_amount})`);
+  await go(`rentals/${mr.id}/payments`); await page.waitForTimeout(300);
+  ok(/خطة الدفع|Payment plan/.test(await mainText()), "schedule shown on the booking");
+  await page.click("button[data-act=payForm][data-amount]"); await page.waitForSelector("#payForm");
+  ok(Number(await page.inputValue("#payForm [name=p_amount]")) === plan[0].amount, "pay-next prefilled with the first installment");
+  await submit("#payForm");
+  await go(`rentals/${mr.id}/payments`); await page.waitForTimeout(300);
+  ok((await page.locator(".tab-body .badge.b-ok").count()) >= 1, "first installment shown as paid");
+  await go(`rentals/${mr.id}`); await page.click("button[data-act=extendForm]"); await page.waitForSelector("#extendForm");
+  const ext = new Date(Date.now() + 100 * 864e5).toISOString().slice(0, 10);
+  await page.fill("#extendForm [name=to]", ext + "T10:00"); await page.dispatchEvent("#extendForm [name=to]", "change"); await submit("#extendForm");
+  d = await db();
+  const mr2 = d.rentals.find((r) => r.id === mr.id), plan2 = d.rental_installments.filter((i) => i.rental_id === mr.id);
+  ok(plan2.length === 3 && Math.abs(plan2.reduce((a, i) => a + i.amount, 0) - mr2.rental_amount) < 0.01, `extension re-plans: ${plan2.length} installments = new total ${mr2.rental_amount}`);
+  await go("finance/installments"); await page.waitForTimeout(300);
+  ok((await page.locator("table.tbl tbody tr").count()) >= 1, "finance installments tab lists the booking");
+  await go("finance/credits"); await noRawKeys("finance credits");
+  await go("settings/rental");
+  ok(await page.locator("#setRental [name=revenue_recognition]").count() === 1, "revenue recognition setting available");
+  await page.selectOption("#setRental [name=revenue_recognition]", "daily"); await submit("#setRental");
+  d = await db(); ok(d.companies[0].settings.revenue_recognition === "daily", "revenue recognition saved");
+
   // ---- optional e-mail / auto-WhatsApp features: hidden until the server migration exists, then usable
   console.log("pending server features");
   await go("settings/integrations");
@@ -259,7 +298,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   // ---- every route renders in both languages without errors
   console.log("routes: ar + en");
   const routes = ["dashboard", "calendar?view=day", "calendar?view=month", "rentals", "rentals?status=all", "bookings", "customers", "vehicles", "maintenance/due", "maintenance/records", "maintenance/categories",
-    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "reports/vehicles", "reports/utilization",
+    "insurance", "insurance/history", "finance/overview", "finance/payments", "finance/expenses", "finance/outstanding", "finance/deposits", "finance/installments", "finance/credits", "reports/vehicles", "reports/utilization",
     "reports/depreciation", "reports/customers", "reports/branches", "notifications", "team/members", "team/roles", "team/audit", "branches",
     ...["company", "regional", "rental", "reminders", "contracts", "messages", "booking", "integrations", "subscription", "account"].map((s) => "settings/" + s), "admin"];
   for (const lang of ["ar", "en"]) {

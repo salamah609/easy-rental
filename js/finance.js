@@ -58,8 +58,9 @@ ER.forms.periodForm = (f) => ER.go(`${f.dataset.base}?period=custom&from=${f.fro
 // ---------------------------------------------------------------- finance page
 function viewFinance(route) {
   const fullView = ER.can("finance.view");
-  const tabs = fullView ? [["overview", t("overview")], ["payments", t("payments")], ["expenses", t("expenses")], ["outstanding", t("outstanding")], ["deposits", t("depositsHeld")]]
-    : [["payments", t("payments")], ["outstanding", t("outstanding")], ["deposits", t("depositsHeld")]];
+  const inst = S.capabilities && S.capabilities.installments ? [["installments", t("installments")]] : [];
+  const tabs = fullView ? [["overview", t("overview")], ["payments", t("payments")], ["expenses", t("expenses")], ["outstanding", t("outstanding")], ...inst, ["deposits", t("depositsHeld")], ["credits", t("customerCredits")]]
+    : [["payments", t("payments")], ["outstanding", t("outstanding")], ...inst, ["deposits", t("depositsHeld")], ["credits", t("customerCredits")]];
   const tab = route.id || tabs[0][0];
   const per = ER.periodOf(route.query);
   const base = "finance/" + tab;
@@ -68,6 +69,8 @@ function viewFinance(route) {
   else if (tab === "payments") body = paymentsTab(per);
   else if (tab === "expenses") body = expensesTab(per);
   else if (tab === "outstanding") body = outstandingTab();
+  else if (tab === "installments") body = ER.financeInstallmentsTab();
+  else if (tab === "credits") body = ER.financeCreditsTab();
   else body = depositsTab();
   const qs = location.hash.includes("?") ? "?" + location.hash.split("?")[1] : "";
   return `<div class="page-head"><h1>${tt("nav_finance")}</h1>${tab === "expenses" && ER.canWrite("finance.manage") ? `<button class="btn" data-act="expForm">＋ ${tt("addExpense")}</button>` : ""}</div>
@@ -85,12 +88,14 @@ function financeOverview(per) {
   if (!f || f.__error) return "";
   const cats = Object.entries(f.expenses_by_category || {}).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
   return `<div class="kpis">
-    ${ER.kpi(t("revenueEarned"), ER.money(f.revenue_earned), { sub: tt("revenueEarnedHint") })}
+    ${ER.kpi(t("revenueEarned"), ER.money(f.revenue_earned), { sub: tt(f.recognition === "daily" ? "revenueDailyHint" : "revenueEarnedHint") })}
     ${ER.kpi(t("collected"), ER.money(f.collected), { sub: `${tt("today")}: ${ER.moneyText(f.collected_today)}` })}
     ${ER.kpi(t("expenses"), ER.money(f.expenses))}
     ${ER.kpi(t("netProfit"), ER.money(f.net_profit), { cls: num(f.net_profit) < 0 ? "neg" : "pos", sub: tt("netProfitHint") })}
     ${ER.kpi(t("outstanding"), ER.money(f.outstanding), { cls: num(f.outstanding) > 0 ? "warn" : "", href: ER.href("finance/outstanding"), sub: `${f.outstanding_count} ${tt("rentals")}` })}
     ${ER.kpi(t("depositsHeld"), ER.money(f.deposits_held), { href: ER.href("finance/deposits"), sub: tt("liabilityNotRevenue") })}
+    ${f.installments_overdue !== undefined ? ER.kpi(t("instOverdue"), ER.money(f.installments_overdue), { cls: num(f.installments_overdue) > 0 ? "neg" : "", href: ER.href("finance/installments"), sub: `${f.installments_overdue_count} ${tt("rentals")}` }) : ""}
+    ${f.customer_credits !== undefined ? ER.kpi(t("customerCredits"), ER.money(f.customer_credits), { href: ER.href("finance/credits") }) : ""}
     ${ER.kpi(t("cashBalance"), ER.money(f.cash_balance), { cls: num(f.cash_balance) < 0 ? "neg" : "" })}
     ${ER.kpi(t("bankBalance"), ER.money(f.bank_balance), { cls: num(f.bank_balance) < 0 ? "neg" : "" })}
   </div>

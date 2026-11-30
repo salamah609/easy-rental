@@ -138,6 +138,7 @@ function rentalForm(pre) {
         ${ER.field(t("currency"), ER.select("pay_currency", ER.currencies().map((c) => [c, c]), ER.baseCur()))}
         ${ER.field(t("depositReceived"), `<input type="number" name="dep_amount" min="0" step="0.01" placeholder="0">`)}
         ${ER.field(t("depositMethod"), ER.select("dep_method", ER.methods(), "cash"))}</div></fieldset>` : ""}`}
+    ${!edit && ER.installmentFieldset ? ER.installmentFieldset(pickup) : ""}
     ${ER.field(t("notes"), `<textarea name="notes" maxlength="2000">${v("notes")}</textarea>`)}
     <div class="summary" id="rentalSum" aria-live="polite"></div>
     <p class="form-err hidden" role="alert"></p>
@@ -210,6 +211,7 @@ function updateRentalSummary() {
   h += `<div class="ln big"><span>${tt("total")}</span><span>${ER.money(total)}</span></div>`;
   if (f.pay_amount && num(f.pay_amount.value)) h += `<div class="ln"><span>${tt("advancePaid")}</span><span>− ${ER.moneyText(f.pay_amount.value, f.pay_currency.value)}</span></div>`;
   if (num(f.deposit.value)) h += `<div class="ln muted"><span>${tt("deposit")} (${tt("notRevenue")})</span><span>${ER.money(f.deposit.value)}</span></div>`;
+  if (ER.installmentPreview) h += ER.installmentPreview(f, total, p.duration.days);
   box.innerHTML = h;
   f.unit_rate.placeholder = p.unitRate;
 }
@@ -317,6 +319,7 @@ ER.forms.rentalForm = async (f) => {
     ER.check(await sb.from("payments").insert({ company_id: S.company.id, rental_id: created.id, kind: "deposit_in", method: f.dep_method.value,
       amount: num(f.dep_amount.value), created_by: S.user.id }));
   }
+  if (ER.saveInstallmentsFromForm) await ER.saveInstallmentsFromForm(f, created, total, p.duration.days);
   if (f.dataset.breq) ER.check(await sb.from("booking_requests").update({ status: "accepted", rental_id: created.id, handled_by: S.user.id, handled_at: new Date().toISOString() }).eq("id", f.dataset.breq));
   ER.closeSheet(); ER.toast(t("bookingSaved", { n: created.contract_no }), "ok");
   await ER.reload(); ER.go("rentals/" + created.id);
@@ -407,6 +410,7 @@ ER.paymentsPanel = (r) => {
       <button class="btn sm sec" data-act="payForm" data-id="${esc(r.id)}" data-kind="deposit_in">＋ ${tt("receiveDeposit")}</button>
       ${num(r.deposit_held) > 0 ? `<button class="btn sm sec" data-act="payForm" data-id="${esc(r.id)}" data-kind="deposit_out">${tt("returnDeposit")}</button>
         <button class="btn sm sec" data-act="payForm" data-id="${esc(r.id)}" data-kind="deposit_applied">${tt("applyDeposit")}</button>` : ""}</div>` : ""}
+  ${ER.installmentsPanel ? ER.installmentsPanel(r) : ""}
   ${ER.paymentsTable("pays-" + r.id, rows, { hideRental: true })}`;
 };
 ER.paymentsTable = (id, rows, opts = {}) => ER.table(id, { rows, exportName: "payments", empty: t("noPayments"), defaultSort: ["paid_at", -1],
@@ -428,7 +432,7 @@ ER.actions.payForm = async (el) => {
   const r = rentalById(el.dataset.id) || ER.check(await sb.from("rentals").select("*").eq("id", el.dataset.id).single());
   const kind = el.dataset.kind || "payment";
   const bal = ER.balance(r);
-  const def = kind === "payment" ? Math.max(0, bal) : kind === "deposit_in" ? Math.max(0, num(r.deposit) - num(r.deposit_held)) : kind === "deposit_applied" ? Math.min(num(r.deposit_held), Math.max(0, bal)) : num(r.deposit_held);
+  const def = el.dataset.amount ? num(el.dataset.amount) : kind === "payment" ? Math.max(0, bal) : kind === "deposit_in" ? Math.max(0, num(r.deposit) - num(r.deposit_held)) : kind === "deposit_applied" ? Math.min(num(r.deposit_held), Math.max(0, bal)) : num(r.deposit_held);
   ER.sheet(t("pk_" + kind) + ` — #${r.contract_no}`, `<form class="form" id="payForm" data-id="${esc(r.id)}">
     <div class="summary"><div class="ln"><span>${tt("balance")}</span><b>${ER.money(bal)}</b></div><div class="ln"><span>${tt("depositHeld")}</span><b>${ER.money(r.deposit_held)}</b></div></div>
     ${ER.field(t("type"), ER.select("kind", ["payment", "refund", "deposit_in", "deposit_out", "deposit_applied"].map((k) => [k, t("pk_" + k)]), kind))}
@@ -507,6 +511,7 @@ ER.forms.extendForm = async (f) => {
   const amount = f.reprice.checked ? q.p.amount : num(r.rental_amount);
   const ext = [...(r.extensions || []), { at: new Date().toISOString(), from: r.return_due_at, to: q.to, by: S.user.id, amount_before: num(r.rental_amount), amount_after: amount }];
   ER.check(await sb.from("rentals").update({ return_due_at: q.to, due_date: ER.localDate(q.to), rental_amount: amount, units: f.reprice.checked ? q.p.units : r.units, extensions: ext }).eq("id", r.id));
+  if (ER.replanAfterChange) await ER.replanAfterChange(r.id);
   ER.closeSheet(); ER.toast(t("saved"), "ok"); ER.invalidate("rental:"); await ER.reload();
 };
 ER.actions.cancelRental = async (el) => {
