@@ -35,7 +35,7 @@ test("wrap: words, long words, explicit line breaks", () => {
 });
 
 async function extract(bytes) {
-  const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.js")).default;
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 }).promise;
   const pages = [];
   for (let i = 1; i <= doc.numPages; i++) {

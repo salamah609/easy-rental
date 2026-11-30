@@ -186,7 +186,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await page.waitForFunction(() => window.__pdf, null, { timeout: 20000 }).catch(() => {});
   const pdfOut = await page.evaluate(() => window.__pdf);
   const pdfText = async (b64) => {
-    const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const doc = await pdfjs.getDocument({ data: new Uint8Array(Buffer.from(b64, "base64")), verbosity: 0 }).promise;
     let out = ""; for (let i = 1; i <= doc.numPages; i++) out += (await (await doc.getPage(i)).getTextContent()).items.map((x) => x.str).join(" ") + "\n";
     return out;

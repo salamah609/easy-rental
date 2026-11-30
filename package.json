@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "axe-core": "^4.10.2",
-    "pdfjs-dist": "^3.11.174"
+    "pdfjs-dist": "^4.10.38"
   }
 }
