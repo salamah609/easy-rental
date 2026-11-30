@@ -3,15 +3,15 @@
 _Last updated: 2026-11-30 (round 5: verification, fixes, deployment)_
 
 ## ▶ Resume here
-**State:** branch `ccr-5594a1c0-un7luy`, pull request open for review (not merged). Production database: **unchanged** (no SQL written to it in any round after round 1; checked after every test).
+**State:** branch `ccr-5594a1c0-un7luy`, pull request #1 open for review (not merged). Production database: only change since round 1 = **the owner of Salam.ah added as Super Admin** (approved 2026-11-30; one row in `platform_admins`, verified: admin console functions work for that account and are refused for others). All pending SQL still **not applied** — awaiting approval.
 Edge Functions deployed on 2026-11-30 (authorized): `whatsapp-send` v2 (permission + active-subscription checks), `gps-adapter` v1. Not deployed: `notify-dispatch` (needs the pending SQL + secret), `billing` (Stripe intentionally not activated; bank transfer is the payment method).
 
 **Last test run (2026-11-30):** unit 44/44 · browser workflows 486/486 (incl. phone-width checks of every page) · accessibility 0 serious/critical · Edge Functions type check 4/4 (Deno) · production-twin database: migrations replayed, schema identical to production (checksums), pending install + data-preservation + 4 DB suites pass · upgrade rehearsed on a restored copy of the real production data · CI green · live end-to-end against the real backend: **blocked** (network).
 
 **To go live (needs your approval), in order:**
-1. Approve applying the pending SQL. A verified backup of all production app data exists (see Round 5). Supabase Free plan has no automatic backups.
+1. Approve applying the pending SQL. A verified backup of all production app data exists (v2, taken after the Super Admin row; restored into the twin = identical checksums for all tables). The full upgrade + subscription flow was rehearsed on that restored data. Supabase Free plan has no automatic backups.
 2. Apply, in order: `supabase/pending/20261130000000_notification_delivery.sql` (sections 1–3; the cron part needs the Vault secret), `20261201000000_audit_fixes.sql`, `20261202000000_round4.sql`, `20261203000000_hardening.sql`.
-3. Make the owner account Super Admin (one row in `platform_admins`), then set plan prices and bank-transfer instructions in Super Admin → Plans & pricing / Platform settings.
+3. ~~Make the owner Super Admin~~ (done). After the install: set plan prices and bank-transfer instructions in Super Admin → Plans & pricing / Platform settings.
 4. Deploy `notify-dispatch` with the shared secret; dashboard: enable leaked-password protection.
 5. Merge the pull request (GitHub Pages deploys `main`).
 
