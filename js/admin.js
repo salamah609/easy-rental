@@ -312,13 +312,18 @@ function viewSettings(route) {
     const endpoint = window.EASY_RENTAL_CONFIG.supabaseUrl + "/rest/v1/rpc/gps_ingest";
     const adapter = window.EASY_RENTAL_CONFIG.supabaseUrl + "/functions/v1/gps-adapter";
     // the provider adapter (supabase/functions/gps-adapter) is shown only once it is deployed
-    const { data: adapterOn } = ER.hasFeature("gps") ? ER.useAsync("gpsAdapter", async () => {
-      try { const r = await fetch(adapter, { method: "GET" }); const j = await r.json().catch(() => ({})); return r.status === 401 && j.error === "missing token"; } catch (e) { return false; }
-    }) : { data: false };
-    const adapterBlock = adapterOn === true ? `<h4>${tt("gpsAdapters")}</h4><p class="muted small">${tt("gpsAdaptersHint")}</p>
+    // Checked in the background and inserted into its own placeholder: re-rendering the page here would wipe
+    // whatever the user is typing in the forms below.
+    if (ER.hasFeature("gps") && !("gpsAdapter" in S.cache) && !S.gpsAdapterProbe) {
+      S.gpsAdapterProbe = fetch(adapter, { method: "GET" }).then(async (r) => { const j = await r.json().catch(() => ({})); return r.status === 401 && j.error === "missing token"; }, () => false)
+        .then((on) => { S.cache.gpsAdapter = on; S.gpsAdapterProbe = null; const el = ER.$("#gpsAdapterBlock"); if (el && on) el.innerHTML = adapterHtml(); });
+    }
+    const adapterOn = S.cache.gpsAdapter === true;
+    const adapterHtml = () => `<h4>${tt("gpsAdapters")}</h4><p class="muted small">${tt("gpsAdaptersHint")}</p>
       <dl class="kv-list" dir="ltr"><dt>Traccar server (forward.json = true)</dt><dd><code>forward.url = ${esc(adapter)}?format=traccar&amp;token=&lt;token&gt;</code></dd>
       <dt>Traccar Client / OsmAnd</dt><dd><code>${esc(adapter)}?format=osmand&amp;token=&lt;token&gt;</code></dd>
-      <dt>JSON (device_id, lat, lng, speed_kmh, heading, recorded_at)</dt><dd><code>POST ${esc(adapter)}?format=generic</code> + <code>x-gps-token: &lt;token&gt;</code></dd></dl>` : "";
+      <dt>JSON (device_id, lat, lng, speed_kmh, heading, recorded_at)</dt><dd><code>POST ${esc(adapter)}?format=generic</code> + <code>x-gps-token: &lt;token&gt;</code></dd></dl>`;
+    const adapterBlock = `<div id="gpsAdapterBlock">${adapterOn ? adapterHtml() : ""}</div>`;
     body = loading ? ER.loading() : `<form class="form card" id="setWhatsapp"><h3>WhatsApp Business (Cloud API)</h3>
       <p class="muted small">${tt("waApiHint")}</p>
       <p>${tt("status")}: ${wa && wa.configured ? ER.badge("ok", t("configured")) : ER.badge("cancelled", t("notConfigured"))}</p>
