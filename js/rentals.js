@@ -499,7 +499,7 @@ ER.actions.receiptPdf = async (el) => {
     { t: "sigs", items: [{ label: t("receivedBy"), name: ER.memberName(p.created_by) }] }] }));
   await ER.textPdf(model, `receipt-${p.receipt_no}.pdf`, el);
 };
-ER.actions.printEl = (el) => { ER.$("#printArea").innerHTML = ER.$("#" + el.dataset.el).outerHTML; window.print(); };
+ER.actions.printEl = (el) => { ER.$("#printArea").innerHTML = ER.$("#" + el.dataset.el).outerHTML; ER.print(); };
 
 // ---------------------------------------------------------------- extend / edit / cancel / delete
 ER.actions.editRental = async (el) => { const r = ER.check(await sb.from("rentals").select("*").eq("id", el.dataset.id).single()); rentalForm(r); };
@@ -717,7 +717,7 @@ function viewBookings(route) {
     if (st === "new") S.cache.breqCount = { n: rows.length };
     return rows;
   });
-  const link = S.company.slug && S.company.booking_enabled ? location.origin + location.pathname.replace(/[^/]*$/, "") + "book.html?c=" + S.company.slug : null;
+  const link = S.company.slug && S.company.booking_enabled ? ER.appUrl().replace(/[^/]*$/, "") + "book.html?c=" + S.company.slug : null;
   return `<div class="page-head"><h1>${tt("nav_bookings")}</h1></div>
   ${link ? `<div class="info-box">${tt("bookingLink")}: <a href="${esc(link)}" target="_blank" rel="noopener" dir="ltr">${esc(link)}</a> <button class="btn xs sec" data-act="copy" data-v="${esc(link)}">${tt("copy")}</button></div>`
     : `<div class="banner">${tt("bookingDisabled")} ${ER.can("settings.manage") ? `<a href="${ER.href("settings/booking")}">${tt("enableBooking")}</a>` : ""}</div>`}

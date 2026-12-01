@@ -23,6 +23,7 @@ const P = {
   menu: "M3 6h18M3 12h18M3 18h18",
   admin: "M12 2l9 4v6c0 5-4 9-9 10-5-1-9-5-9-10V6zM9 12l2 2 4-4",
   logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  refresh: "M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5",
 };
 ER.icon = (name, size = 20) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.file}"/></svg>`;
 
@@ -91,7 +92,7 @@ ER.forms.authForm = async (form) => {
   const fd = new FormData(form); const err = form.querySelector(".form-err"); err.classList.add("hidden");
   const email = String(fd.get("email") || "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = t("invalidEmail"); err.classList.remove("hidden"); return; }
-  const redirect = location.origin + location.pathname;
+  const redirect = ER.appUrl(); // e-mail links open the website (inside the Android app the page address is local)
   if (S.authMode === "reset") {
     ER.check(await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }));
     S.authMsg = t("resetSent"); S.authMode = "login"; renderAuth(); return;
@@ -210,7 +211,7 @@ ER.render = () => {
     </div>
     <nav class="bottom-nav" aria-label="${tt("menu")}">
       ${MOBILE_TABS.filter((v) => ER.navAllowed(v)).map((v) => { const it = NAV.flatMap((g) => g.items).find((x) => x.v === v);
-        return `<a href="${ER.href(v)}" class="${S.route.name === v ? "on" : ""}">${ER.icon(it.icon)}<span>${tt("nav_" + v)}</span></a>`; }).join("")}
+        return `<a href="${ER.href(v)}" class="${S.route.name === v ? "on" : ""}" ${S.route.name === v ? 'aria-current="page"' : ""} aria-label="${tt("nav_" + v)}">${ER.icon(it.icon)}<span>${tt("navShort_" + v)}</span></a>`; }).join("")}
       <button data-act="toggleNav">${ER.icon("menu")}<span>${tt("more")}</span></button>
     </nav>
   </div>`;
@@ -301,7 +302,8 @@ async function boot() {
   window.addEventListener("offline", () => ER.toast(t("offline"), "bad"));
   setInterval(() => { if (S.company && document.visibilityState === "visible") ER.loadNotifications(true); }, 5 * 60 * 1000);
   await start();
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  // offline cache for the website only (the Android app ships its files)
+  if ("serviceWorker" in navigator && location.protocol === "https:" && !ER.isNative()) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 ER.boot = boot;
 })();

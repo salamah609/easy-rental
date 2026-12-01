@@ -495,7 +495,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
     await go(rt);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(over <= 1, `mobile ${rt}: no horizontal scroll (overflow ${over}px)`);
-    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
+    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a, .chips > .chip")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
     ok(squeezed === 0, `mobile ${rt}: menu labels not squeezed (${squeezed})`);
     const active = await page.evaluate(() => { const a = document.querySelector(".settings-nav a.on, .subtabs a.on"); if (!a) return true;
       const b = a.getBoundingClientRect(), p = a.parentElement.getBoundingClientRect(); return b.left >= p.left - 1 && b.right <= p.right + 1; });
@@ -509,7 +509,7 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
     await go(rt);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(over <= 1, `tablet ${rt}: no horizontal scroll (overflow ${over}px)`);
-    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
+    const squeezed = await page.evaluate(() => [...document.querySelectorAll(".settings-nav a, .subtabs a, .chips > .chip")].filter((a) => a.scrollWidth > a.clientWidth + 1).length);
     ok(squeezed === 0, `tablet ${rt}: menu labels not squeezed`);
   }
   await page.setViewportSize({ width: 390, height: 844 });

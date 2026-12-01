@@ -113,7 +113,7 @@ function viewTeam(route) {
   let body = "";
   if (tab === "members") {
     const lim = S.plan && S.plan.max_users;
-    const inviteBase = location.origin + location.pathname;
+    const inviteBase = ER.appUrl();
     body = `<div class="row between"><p class="muted">${tt("usersCount")}: <b>${S.members.length}${lim ? " / " + lim : ""}</b></p>
       ${ER.canWrite("team.manage") ? `<button class="btn sm" data-act="inviteForm">＋ ${tt("invite")}</button>` : ""}</div>
     ${ER.table("members", { rows: S.members, defaultSort: ["created_at", 1],
@@ -298,7 +298,7 @@ function viewSettings(route) {
     body = loading ? ER.loading() : `<form class="form card" id="setMessages"><p class="muted small">${tt("templateVars")}: <code dir="ltr">{customer} {contract_no} {car} {pickup} {return} {total} {balance} {amount} {receipt_no} {company}</code></p>
       <fieldset ${can ? "" : "disabled"}>${(data || []).map((m) => ER.field(`${t("msg_" + m.key)} — ${ER.langName(m.language)}`, `<textarea name="m_${esc(m.id)}" maxlength="2000" rows="2" dir="${m.language === "ar" ? "rtl" : "ltr"}">${v(m.body)}</textarea>`)).join("")}</fieldset>${save}</form>`;
   } else if (tab === "booking") {
-    const link = c.slug ? location.origin + location.pathname.replace(/[^/]*$/, "") + "book.html?c=" + c.slug : "";
+    const link = c.slug ? ER.appUrl().replace(/[^/]*$/, "") + "book.html?c=" + c.slug : "";
     body = `<form class="form card" id="setBooking">${ER.hasFeature("online_booking") ? "" : `<div class="banner">${tt("errPlanFeature")}</div>`}
       <fieldset ${can && ER.hasFeature("online_booking") ? "" : "disabled"}>
       <label class="f check"><input type="checkbox" name="booking_enabled" ${c.booking_enabled ? "checked" : ""}> ${tt("enableOnlineBooking")}</label>
@@ -356,6 +356,7 @@ Content-Type: application/json
       ${ER.field(t("email"), `<input readonly dir="ltr" value="${v(S.user.email)}">`)}${ER.field(t("newPassword"), `<input name="password" type="password" minlength="8" autocomplete="new-password" dir="ltr">`, { hint: t("passwordHint") })}
       ${ER.field(t("theme"), ER.select("theme", [["system", t("themeSystem")], ["light", t("themeLight")], ["dark", t("themeDark")]], ER.lsGet("er_theme") || "system", 'data-change="theme"'))}
       ${ER.field(t("interfaceLanguage"), ER.langSelect("ui_lang", S.lang, 'data-change="uiLang" id="uiLang"'), { hint: t("interfaceLanguageHint") })}</div>
+      ${ER.nativeAccountFields ? ER.nativeAccountFields() : ""}
       <p class="form-err hidden" role="alert"></p><div class="row between"><div class="row gap-s"><button type="button" class="btn sec" data-act="newCompany">＋ ${tt("createCompany")}</button></div><button class="btn" type="submit">${tt("save")}</button></div></form>`;
   return `<div class="page-head"><h1>${tt("nav_settings")}</h1></div><div class="settings-layout"><nav class="settings-nav" aria-label="${tt("nav_settings")}">${visible.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="${ER.href("settings/" + k)}">${esc(l)}</a>`).join("")}</nav><section>${body}</section></div>`;
 }

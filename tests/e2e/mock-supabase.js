@@ -23,6 +23,10 @@ const db = {
   message_templates: [{ id: "mt-1", company_id: CO, key: "booking_confirmation", language: "ar", body: "مرحبا {customer} #{contract_no}" }, { id: "mt-2", company_id: CO, key: "booking_confirmation", language: "en", body: "Hi {customer} #{contract_no}" }],
 };
 window.__db = db;
+window.__realtime = (table, row, eventType = "UPDATE") => {
+  for (const ch of window.__channels || []) for (const h of ch.handlers)
+    if (h.filter.table === table && (!h.filter.filter || h.filter.filter === `company_id=eq.${row.company_id}`)) h.cb({ eventType, table, new: row });
+};
 
 function recalc(rid) {
   const r = db.rentals.find((x) => x.id === rid); if (!r) return;
@@ -232,6 +236,10 @@ window.supabase = {
     let cb = null;
     return {
       from: (t) => new Q(t),
+      // Realtime stand-in: records subscriptions; tests fire events with window.__realtime(table, row)
+      channel: (name) => { const ch = { name, handlers: [], on(type, filter, cb) { this.handlers.push({ type, filter, cb }); return this; },
+        subscribe() { (window.__channels = window.__channels || []).push(this); return this; } }; return ch; },
+      removeChannel: (ch) => { window.__channels = (window.__channels || []).filter((c) => c !== ch); return Promise.resolve("ok"); },
       rpc: async (name, args) => { if (!rpc[name]) return err("no rpc " + name); try { return { data: rpc[name](args || {}), error: null }; } catch (e) { return err(e.message, { hint: e.hint }); } },
       auth: {
         getSession: async () => ({ data: { session: localStorage.getItem("mock_logged_out") ? null : { user: USER } } }),

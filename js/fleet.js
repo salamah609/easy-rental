@@ -329,16 +329,16 @@ ER.qrSvg = (text, cell = 6) => {
 };
 ER.actions.carQr = (el) => {
   const c = ER.carById(el.dataset.id);
-  const url = location.origin + location.pathname + "#/qr/" + c.qr_token;
+  const url = ER.appUrl() + "#/qr/" + c.qr_token;
   ER.sheet("QR — " + ER.carName(c), `<div class="qr-box" id="qrPrint">
     <div class="qr">${ER.qrSvg(url)}</div><div class="qr-cap"><b>${esc(ER.carName(c))}</b><div dir="ltr">${esc(c.plate)}</div><div class="small muted">${esc(S.company.name)}</div></div></div>
     <p class="muted small">${tt("qrHint")}</p>
     <div class="row"><button class="btn" data-act="qrPrint">🖨 ${tt("print")}</button><button class="btn sec" data-act="qrDownload" data-name="${esc(c.plate)}">⬇ SVG</button></div>`);
 };
-ER.actions.qrPrint = () => { ER.$("#printArea").innerHTML = ER.$("#qrPrint").outerHTML; window.print(); };
+ER.actions.qrPrint = () => { ER.$("#printArea").innerHTML = ER.$("#qrPrint").outerHTML; ER.print(); };
 ER.actions.qrDownload = (el) => {
-  const svg = ER.$("#qrPrint svg").outerHTML; const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); a.download = `qr-${el.dataset.name}.svg`; a.click();
+  const svg = ER.$("#qrPrint svg").outerHTML;
+  return ER.saveBlob(new Blob([svg], { type: "image/svg+xml" }), `qr-${el.dataset.name}.svg`);
 };
 ER.actions.carDelete = async (el) => {
   const id = el.dataset.id;

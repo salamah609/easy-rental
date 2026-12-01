@@ -134,6 +134,33 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(await page.inputValue("#expForm [name=x_amount]") === "1234", "typing stays in the field the user chose when the dialog's auto-focus fires");
   await page.click("#modalRoot [data-act=close]").catch(() => {});
 
+  // ---------------------------------------------------------------- instant sync with other devices (Supabase Realtime)
+  console.log("realtime sync");
+  const live = await page.evaluate(() => (window.__channels || []).map((c) => ({ name: c.name, n: c.handlers.length, filters: c.handlers.map((h) => `${h.filter.table}:${h.filter.filter}`) })));
+  ok(live.length === 1 && live[0].n === 9 && live[0].filters.every((f) => f.endsWith(":company_id=eq.c-1")), `one subscription for the company, 9 tables, filtered to its rows (${JSON.stringify(live)})`);
+  await page.evaluate(() => { window.__reloads = 0; const r = window.ER.reload; window.ER.reload = (...a) => { window.__reloads++; return r(...a); }; });
+  await page.goto(base + "#/rentals"); await page.waitForTimeout(400);
+  await page.evaluate(() => { window.__db.rentals[0].customer_name = "Changed on the desktop"; window.__realtime("rentals", window.__db.rentals[0]); });
+  await page.waitForTimeout(1800);
+  ok(await page.evaluate(() => window.__reloads) === 1 && /Changed on the desktop/.test(await page.locator("main").innerText()), "a booking changed on another device appears within ~2 s");
+  await page.evaluate(() => { for (let i = 0; i < 5; i++) window.__realtime("payments", { company_id: "c-1", id: "x" + i }); }); await page.waitForTimeout(1800);
+  ok(await page.evaluate(() => window.__reloads) === 2, "a burst of changes causes one refresh, not one per change");
+  await page.evaluate(() => window.__realtime("rentals", { company_id: "c-OTHER", id: "o" })); await page.waitForTimeout(1600);
+  ok(await page.evaluate(() => window.__reloads) === 2, "changes of another company are not subscribed to");
+  // the user is typing in a dialog: the refresh waits until the dialog is closed (nothing typed is lost)
+  await page.evaluate(() => window.ER.actions.expForm({ dataset: {} })); await page.waitForSelector("#expForm");
+  await page.fill("#expForm [name=x_amount]", "77");
+  await page.evaluate(() => window.__realtime("cars", { company_id: "c-1", id: "car-1" })); await page.waitForTimeout(2500);
+  ok(await page.evaluate(() => window.__reloads) === 2 && await page.inputValue("#expForm [name=x_amount]") === "77", "while a dialog is open the refresh waits (typed amount kept)");
+  await page.click("#modalRoot [data-act=close]"); await page.waitForTimeout(4600);
+  ok(await page.evaluate(() => window.__reloads) === 3, "the waiting refresh runs once the dialog is closed");
+  // unsaved edits in a page form (settings) are protected the same way
+  await page.goto(base + "#/settings/company"); await page.waitForTimeout(400);
+  const fld = page.locator("#app form input[type=text], #app form input:not([type])").first();
+  await fld.fill("Unsaved edit"); await page.locator("main h1").click();
+  await page.evaluate(() => window.__realtime("customers", { company_id: "c-1", id: "cu" })); await page.waitForTimeout(2500);
+  ok(await page.evaluate(() => window.__reloads) === 3 && await fld.inputValue() === "Unsaved edit", "unsaved changes in a settings form are not overwritten by a refresh");
+
   // ---------------------------------------------------------------- new database rules: translated messages
   console.log("messages for the new database rules");
   for (const lang of ["en", "ar"]) {

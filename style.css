@@ -77,7 +77,7 @@ h3 { font-size: 16px; margin: 0 0 10px; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } * { scroll-behavior: auto !important; } }
 
 /* ---------- auth ---------- */
-.auth { min-height: 100vh; display: grid; place-items: center; padding: 20px 16px; background: linear-gradient(160deg, #1d4ed8 0%, #1e3a8a 100%); }
+.auth { min-height: 100vh; display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); background: linear-gradient(160deg, #1d4ed8 0%, #1e3a8a 100%); }
 .auth-card { width: 100%; max-width: 420px; background: var(--card); border-radius: 20px; padding: 26px; box-shadow: 0 20px 50px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 10px; }
 .auth-card h1 { margin-top: 8px; }
 .brand-mark { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: var(--primary); font-size: 18px; }
@@ -92,7 +92,7 @@ h3 { font-size: 16px; margin: 0 0 10px; }
 .sidebar {
   position: fixed; inset-block: 0; inset-inline-start: 0; width: var(--side-w); z-index: 40; background: var(--card);
   border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; overflow-y: auto;
-  padding: 14px 10px calc(14px + env(safe-area-inset-bottom));
+  padding: max(14px, env(safe-area-inset-top)) 10px calc(14px + env(safe-area-inset-bottom));
 }
 .side-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; color: var(--primary); font-size: 18px; padding: 4px 10px 14px; }
 .nav-group { margin-bottom: 12px; }
@@ -390,7 +390,7 @@ input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--bad); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .sheet-head h3 { margin: 0; font-size: 19px; }
 .x { border: none; background: var(--mut-soft); width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font-size: 20px; flex: none; }
-.toast { position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 95; background: var(--tip-bg); color: var(--tip-ink); padding: 10px 18px; border-radius: 12px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+.toast { position: fixed; bottom: calc(86px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 95; background: var(--tip-bg); color: var(--tip-ink); padding: 10px 18px; border-radius: 12px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
 .toast.ok { background: #15803d; color: #fff; } .toast.bad { background: #b91c1c; color: #fff; }
 @media (min-width: 1024px) { .toast { bottom: 24px; } }
 
@@ -444,3 +444,54 @@ details.menu .menu-pop { position: absolute; inset-inline-end: 0; top: calc(100%
 details.menu .menu-pop .btn { justify-content: flex-start; }
 .doc-lang { margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
 .lang-chip { min-width: 40px; justify-content: center; font-weight: 700; }
+
+/* ---- mobile polish (phones and the Android app) */
+/* short left-to-right values inside Arabic text (plates, amounts, times, phone numbers, km) never split across lines */
+/* (an unusually long value is cut with "…" instead of widening the page) */
+span[dir="ltr"], .plate, .money { white-space: nowrap; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+/* touch: no grey flash, instant press feedback, comfortable targets on touch screens */
+* { -webkit-tap-highlight-color: transparent; }
+.btn, .chip, .bottom-nav a, .bottom-nav button, .nav-i, .icon-btn, .subtabs a, .settings-nav a, tr.clickable { transition: transform .08s ease, background-color .15s ease, opacity .15s ease; }
+.btn:active, .chip:active, .icon-btn:active, .bottom-nav a:active, .bottom-nav button:active { transform: scale(.96); }
+tr.clickable:active { background: var(--mut-soft); }
+@media (pointer: coarse) {
+  .btn.sm, .btn.xs, .chip, .icon-btn { min-height: 40px; }
+  .btn.xs { padding-inline: 12px; }
+  input, select, textarea { font-size: 16px; } /* no zoom-in when a field gets focus */
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* bottom navigation: short single-line labels, clear active state */
+.bottom-nav a span, .bottom-nav button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bottom-nav .on svg { transform: translateY(-1px); }
+.bottom-nav .on::before { content: ""; display: block; width: 28px; height: 3px; border-radius: 3px; background: var(--primary); margin: -8px auto 5px; }
+/* lists on phones: each record is a card; its first value is the title line, actions get a full-width row */
+@media (max-width: 700px) {
+  .tbl-scroll:not(.keep) .tbl:not(.compact):not(.perm-matrix) tbody tr { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; box-shadow: var(--shadow); }
+  .tbl-scroll:not(.keep) .tbl:not(.compact):not(.perm-matrix) tbody { display: block; padding: 2px 0; }
+  .tbl-scroll:not(.keep) .tbl:not(.compact):not(.perm-matrix) td:first-child { grid-column: 1 / -1; font-weight: 700; font-size: 15px; }
+  .tbl-scroll:not(.keep) .tbl:not(.compact):not(.perm-matrix) td[data-l=""] { grid-column: 1 / -1; }
+  .tbl-wrap .tbl-scroll { border: none; background: transparent; box-shadow: none; }
+}
+/* connection lost */
+.net-banner { position: fixed; z-index: 90; inset-inline: 12px; top: calc(8px + env(safe-area-inset-top)); padding: 10px 14px; border-radius: 12px;
+  background: #b45309; color: #fff; font-weight: 700; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+/* app lock (Android app) */
+.app-lock { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px; background: linear-gradient(160deg, #1d4ed8 0%, #1e3a8a 100%); color: #fff; text-align: center; }
+.app-lock .lock-card { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 320px; }
+.app-lock .lock-icon { width: 84px; height: 84px; border-radius: 26px; background: rgba(255,255,255,.14); display: grid; place-items: center; font-size: 42px; }
+.app-lock h2 { margin: 0; font-size: 22px; } .app-lock p { margin: 0; opacity: .85; }
+.app-lock .btn { min-width: 220px; justify-content: center; background: #fff; color: #1d4ed8; }
+.app-lock .linkbtn { color: #fff; opacity: .85; }
+/* camera / gallery / file chooser */
+.pick-list { display: grid; gap: 8px; }
+.pick-list .btn { justify-content: flex-start; gap: 12px; min-height: 52px; font-size: 16px; }
+/* pull to refresh (Android app) */
+.ptr { position: fixed; z-index: 70; top: calc(64px + env(safe-area-inset-top)); left: 50%; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%;
+  background: var(--card); box-shadow: var(--shadow); display: grid; place-items: center; transform: translateY(-80px); opacity: 0; transition: opacity .15s ease; }
+.ptr.show { opacity: 1; } .ptr.spin svg { animation: ptr-spin .8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+/* the Android app: no page bounce, no accidental text selection on navigation */
+.native-app body { overscroll-behavior-y: none; }
+.native-app .bottom-nav, .native-app .sidebar, .native-app .topbar { -webkit-user-select: none; user-select: none; }
+/* filter chips scroll sideways instead of shrinking (labels were cut off on phones) */
+.chips > .chip { flex: 0 0 auto; }

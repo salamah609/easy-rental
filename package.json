@@ -1,12 +1,14 @@
 {
   "name": "easy-rental",
   "private": true,
-  "description": "Easy Rental \u2014 multi-tenant car rental management (static PWA on Supabase)",
+  "description": "Easy Rental — multi-tenant car rental management (static PWA on Supabase)",
   "scripts": {
     "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e/smoke.js",
     "test:i18n": "node tests/e2e/i18n.js",
     "test:fixes": "node tests/e2e/fixes.js",
+    "test:native": "node tests/e2e/native.js",
+    "build:android": "scripts/build_www.sh && npx cap sync android",
     "serve": "python3 -m http.server 8080",
     "test:live": "node tests/e2e/live.js",
     "test:a11y": "node tests/e2e/a11y.js",
@@ -16,7 +18,21 @@
     "build": "scripts/check_build.sh"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.2",
     "axe-core": "^4.10.2",
     "pdfjs-dist": "^4.10.38"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "10.0.0",
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor/android": "8.6.2",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/camera": "8.2.6",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/keyboard": "8.0.6",
+    "@capacitor/local-notifications": "8.3.1",
+    "@capacitor/share": "8.0.3"
   }
 }

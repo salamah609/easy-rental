@@ -1,0 +1,138 @@
+# Builds the Easy Rental Android app (Capacitor) as an installable test APK and publishes it as a downloadable artifact.
+# No secrets are used: the app talks to the same Supabase project as the website, with the same public (publishable) key.
+# Test builds are signed with a persistent TEST key kept in the Actions cache (never in the repository) so a new APK installs
+# over the previous one. Google Play releases need a separate upload key (see ANDROID.md).
+name: android
+on:
+  push:
+    branches: [main, "android/**", "feature/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Web app checks (same as the website)
+        run: npm run build && npm test
+      - name: Assemble the app's web files
+        run: scripts/build_www.sh
+      - name: Copy web files and plugins into the Android project
+        run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Validate the Gradle wrapper (supply-chain check)
+        uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test signing key (persistent, cached; created on first run)
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ~/.easyrental-test-key
+          key: easyrental-android-test-key-v1
+      - name: Create the test signing key if missing
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.easyrental-test-key
+          openssl rand -hex 24 > ~/.easyrental-test-key/password
+          keytool -genkeypair -v -keystore ~/.easyrental-test-key/test.keystore -alias easyrental-test -keyalg RSA -keysize 4096 \
+            -validity 10000 -storepass "$(cat ~/.easyrental-test-key/password)" -keypass "$(cat ~/.easyrental-test-key/password)" \
+            -dname "CN=Easy Rental Test, O=Easy Rental, C=LB"
+      - name: Build the APK
+        working-directory: android
+        run: |
+          export TEST_KEYSTORE="$HOME/.easyrental-test-key/test.keystore"
+          export TEST_KEYSTORE_PASSWORD="$(cat "$HOME/.easyrental-test-key/password")"
+          ./gradlew --no-daemon assembleDebug
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+      - name: Verify the APK (package, version, Android levels, signature)
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label)" | tee badging.txt
+          grep -q "package: name='com.salamah.easyrental'" badging.txt
+          grep -q "versionCode='${{ github.run_number }}'" badging.txt
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > signature.txt 2>&1 || { cat signature.txt; exit 1; }
+          cat signature.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" signature.txt
+          # permissions after all plugins are merged: print them and refuse anything the app must not ask for
+          "$BT/aapt2" dump permissions "$APK" | tee permissions.txt
+          if grep -E "ACCESS_(FINE|COARSE|BACKGROUND)_LOCATION|READ_CONTACTS|RECORD_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_|MANAGE_EXTERNAL_STORAGE|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|READ_SMS|SEND_SMS|READ_PHONE_STATE|CALL_PHONE|SYSTEM_ALERT_WINDOW|QUERY_ALL_PACKAGES" permissions.txt; then
+            echo "::error::Unexpected permission in the APK (see above)"; exit 1
+          fi
+          mkdir -p dist && cp "$APK" "dist/EasyRental-1.0.${{ github.run_number }}-test.apk"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyRental-android-1.0.${{ github.run_number }}
+          path: dist/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  # Google Play bundle (.aab), signed with your upload key. Runs only when started by hand (Actions -> android -> Run
+  # workflow) and only if the four repository secrets exist: ANDROID_UPLOAD_KEYSTORE_BASE64, ANDROID_UPLOAD_KEYSTORE_PASSWORD,
+  # ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD (see ANDROID.md). The key is decoded to a temporary file only.
+  aab:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Upload key configured?
+        if: env.HAS_KEY != 'true'
+        run: 'echo "::notice::No upload key secrets, so the Google Play bundle is skipped (see ANDROID.md)."'
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.HAS_KEY == 'true'
+        run: npm ci && scripts/build_www.sh && npx cap sync android
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/wrapper-validation@v4
+        if: env.HAS_KEY == 'true'
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_KEY == 'true'
+      - name: Build the signed bundle
+        if: env.HAS_KEY == 'true'
+        working-directory: android
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          KEY_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          export RELEASE_KEYSTORE="$RUNNER_TEMP/upload.keystore"
+          echo "$KEY_B64" | base64 -d > "$RELEASE_KEYSTORE"
+          ./gradlew --no-daemon bundleRelease
+          rm -f "$RELEASE_KEYSTORE"
+          mkdir -p ../dist && cp app/build/outputs/bundle/release/app-release.aab "../dist/EasyRental-1.0.${{ github.run_number }}.aab"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: EasyRental-play-bundle-1.0.${{ github.run_number }}
+          path: dist/*.aab
+          retention-days: 30
+          if-no-files-found: error
