@@ -447,7 +447,8 @@ details.menu .menu-pop .btn { justify-content: flex-start; }
 
 /* ---- mobile polish (phones and the Android app) */
 /* short left-to-right values inside Arabic text (plates, amounts, times, phone numbers, km) never split across lines */
-span[dir="ltr"], .plate, .money { white-space: nowrap; }
+/* (an unusually long value is cut with "…" instead of widening the page) */
+span[dir="ltr"], .plate, .money { white-space: nowrap; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* touch: no grey flash, instant press feedback, comfortable targets on touch screens */
 * { -webkit-tap-highlight-color: transparent; }
 .btn, .chip, .bottom-nav a, .bottom-nav button, .nav-i, .icon-btn, .subtabs a, .settings-nav a, tr.clickable { transition: transform .08s ease, background-color .15s ease, opacity .15s ease; }
