@@ -279,9 +279,10 @@ ER.start = start;
 // account's saved preference wins (it follows the user across devices); then this device's last choice; then the company default
 async function applyUserLang() {
   const saved = ER.normLang((S.user.user_metadata || {}).lang);
-  if (S.langChosen) { S.langChosen = false; await ER.setLang(S.lang, "account"); return; }
+  // the interface switches at once; saving to the account happens in the background (never delays or blocks sign-in)
+  if (S.langChosen) { S.langChosen = false; ER.setLang(S.lang, "account"); return; }
   const lang = saved || ER.normLang(ER.lsGet("er_lang")) || ER.normLang(S.company && S.company.locale) || "ar";
-  if (lang !== S.lang || saved !== lang) await ER.setLang(lang, saved ? "device" : "account");
+  if (lang !== S.lang || saved !== lang) ER.setLang(lang, saved ? "device" : "account");
 }
 
 async function boot() {
