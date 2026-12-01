@@ -9,6 +9,20 @@ _Last updated: 2026-11-30 (round 5: verification, production database upgrade)_
 
 **How to run tests:** `npm install` · `npm run build` · `npm test` · `npm run lint` (Deno) · `npm run test:functions` (Deno) · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:db` (local PostgreSQL; production twin + upgrade on realistic data + 6 suites) · `npm run test:live` (needs network + test account).
 
+## Round 7 (2026-12-01): audit fixes H1, M1–M4 (branch `fix/audit-h1-m1-m4`, stacked on PR #2)
+- **H1 exchange rates**: `ER.readRate` (js/maintenance.js) in all 4 money forms (payments, expenses, maintenance, insurance):
+  base currency = 1; foreign currency rate required (no more silent 1); >10x from the company rate refused; >25% asks first.
+  Database backstop (pending): `private.check_exchange_rate()` on payments, expenses, maintenance_records, car_insurances.
+- **M1** settled bookings: amounts/dates/mileage/vehicle/status of a returned booking only by owner, manager or `finance.manage`
+  (`private.rentals_settled_guard`, pending). Notes, contact details, signed contract and payments stay open to staff.
+- **M2** `rentals_return_after_pickup` constraint (pending); reopening a returned booking is covered by M1.
+- **M3** booking an overdue vehicle asks for confirmation (app only; hand-over stays blocked by the database).
+- **M4** vehicles with bookings cannot be deleted (`private.cars_delete_guard`, pending); company cascade unaffected.
+- Pending file: `supabase/pending/20261206000000_audit_fixes_h1_m1_m4.sql`; rollback `supabase/rollback/20261206_audit_fixes_h1_m1_m4_rollback.sql`
+  (verified: structure after rollback identical). NOT applied to production.
+- Tests: `tests/db/audit_fixes.sql` (28 checks), `tests/e2e/fixes.js` (24 checks, `npm run test:fixes`), both in CI.
+- PR #2 review fix: saving the language preference no longer blocks sign-in on a network failure (committed to PR #2).
+
 ## Round 6 (2026-11-30): bilingual interface (Arabic / English)
 Built on the existing localization (no new library). Branch `ccr-5594a1c0-un7luy`, PR pending review.
 - **One dictionary**: `i18n.js`, one `[English, Arabic]` pair per key (1,206 keys). The booking portal's separate dictionary moved in (`bk_*` keys).
