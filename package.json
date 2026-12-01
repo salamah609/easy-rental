@@ -6,6 +6,7 @@
     "test": "node --test tests/unit/*.test.js tests/unit/*.test.mjs",
     "test:e2e": "node tests/e2e/smoke.js",
     "test:i18n": "node tests/e2e/i18n.js",
+    "test:fixes": "node tests/e2e/fixes.js",
     "serve": "python3 -m http.server 8080",
     "test:live": "node tests/e2e/live.js",
     "test:a11y": "node tests/e2e/a11y.js",

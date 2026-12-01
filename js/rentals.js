@@ -269,6 +269,9 @@ ER.forms.rentalForm = async (f) => {
   const edit = !!f.dataset.id;
   const conf = calc.conflicts(S.open, car.id, per[0], per[1], f.dataset.id);
   if (conf.length) throw new Error(t("errConflict") + " #" + conf.map((c) => c.contract_no).join(", #"));
+  // the car is still out with a customer who is late: the new customer could be promised a car that is not back (hand-over stays blocked)
+  const late = !edit && (S.open || []).find((x) => x.car_id === car.id && x.status === "active" && new Date(x.return_due_at) < Date.now());
+  if (late && !(await ER.confirm({ title: t("carOverdueTitle"), message: t("carOverdueMsg", { n: late.contract_no, customer: late.customer_name, due: ER.fmtDateTimeText(late.return_due_at) }), confirmText: t("bookAnyway") }))) return;
   const days = p.duration.days;
   const row = {
     car_id: car.id, pickup_at: per[0], return_due_at: per[1], start_date: ER.localDate(per[0]), due_date: ER.localDate(per[1]),
@@ -447,8 +450,10 @@ ER.actions.payForm = async (el) => {
 ER.changes["form:payForm"] = (el) => { if (el.name === "kind") ER.$("#payHint").textContent = t("pkHint_" + el.value); };
 ER.forms.payForm = async (f) => {
   const r = rentalById(f.dataset.id) || ER.check(await sb.from("rentals").select("*").eq("id", f.dataset.id).single());
-  const kind = f.kind.value, amount = num(f.p_amount.value), rate = num(f.p_rate.value) || 1, base = calc.toBase(amount, rate);
+  const kind = f.kind.value, amount = num(f.p_amount.value);
   if (amount <= 0) throw new Error(t("amountPositive"));
+  const rate = await ER.readRate(f.p_currency.value, f.p_rate.value); if (rate === null) return;
+  const base = calc.toBase(amount, rate);
   if ((kind === "deposit_out" || kind === "deposit_applied") && base > num(r.deposit_held) + 0.009) throw new Error(t("exceedsDeposit"));
   if (kind === "refund" && base > num(r.paid_total) + 0.009) throw new Error(t("exceedsPaid"));
   // applying more deposit than is owed would turn the deposit into an overpayment

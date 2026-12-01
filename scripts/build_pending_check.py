@@ -21,7 +21,10 @@ def clean(text, strip_indent=False):
 
 # every file still pending, in order (pg_cron / pg_net exist on Supabase)
 parts = [clean(f.read_text(encoding="utf8")) for f in sorted((R / "supabase/pending").glob("*.sql"))]
-for i, name in enumerate(["security_and_logic.sql", "analytics.sql", "round4_staff_whatsapp.sql", "round4_phase6.sql", "release_security.sql", "release_business.sql", "i18n_staff_language.sql"]):
+# a COMMIT inside a pending file would end the wrapping transaction and keep everything in the database
+for f, part in zip(sorted((R / "supabase/pending").glob("*.sql")), parts):
+    assert not re.search(r"^\s*commit\s*;", part, re.I | re.M), f"{f.name} contains COMMIT: remove it (the check must roll back)"
+for i, name in enumerate(["security_and_logic.sql", "analytics.sql", "round4_staff_whatsapp.sql", "round4_phase6.sql", "release_security.sql", "release_business.sql", "i18n_staff_language.sql", "audit_fixes.sql"]):
     s = (R / "tests/db" / name).read_text(encoding="utf8")
     if i > 0:  # helper functions are defined once
         s = re.sub(r"create or replace function pg_temp\.(as_user|as_admin|ok)\(.*?end \$\$;\n", "", s, flags=re.S)

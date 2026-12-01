@@ -222,9 +222,10 @@ ER.forms.expForm = async (f) => {
   const fd = new FormData(f); const id = f.dataset.id;
   const row = { category: fd.get("category"), expense_date: fd.get("expense_date"), method: fd.get("method"), car_id: fd.get("car_id") || null,
     branch_id: fd.get("branch_id") || (fd.get("car_id") ? (ER.carById(fd.get("car_id")) || {}).branch_id : null) || null,
-    vendor: ER.optStr(fd.get("vendor")), amount: num(fd.get("x_amount")), currency: fd.get("x_currency"), exchange_rate: num(fd.get("x_rate")) || 1,
+    vendor: ER.optStr(fd.get("vendor")), amount: num(fd.get("x_amount")), currency: fd.get("x_currency"), exchange_rate: await ER.readRate(fd.get("x_currency"), fd.get("x_rate"), num(fd.get("x_amount")) > 0),
     employee_user_id: fd.get("employee_user_id") || null, employee_name: ER.optStr(fd.get("employee_name")), description: ER.optStr(fd.get("description")) };
   if (row.amount <= 0) throw new Error(t("amountPositive"));
+  if (row.exchange_rate === null) return;
   if (row.employee_user_id && !row.employee_name) row.employee_name = ER.memberName(row.employee_user_id);
   let eid = id;
   if (id) ER.check(await sb.from("expenses").update(row).eq("id", id));
