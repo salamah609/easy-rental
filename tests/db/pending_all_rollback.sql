@@ -168,15 +168,6 @@ revoke execute on function private.cars_delete_guard() from public, anon, authen
 drop trigger if exists cars_delete_guard on public.cars;
 create trigger cars_delete_guard before delete on public.cars
   for each row execute function private.cars_delete_guard();
-do $$
-declare t text;
-begin
-  foreach t in array array['rentals', 'payments', 'cars', 'customers', 'expenses', 'maintenance_records', 'car_insurances', 'notifications', 'booking_requests'] loop
-    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
-      execute format('alter publication supabase_realtime add table public.%I', t);
-    end if;
-  end loop;
-end $$;
 create or replace function pg_temp.as_user(uid uuid) returns void language plpgsql as $$
 begin
 execute 'reset role';
