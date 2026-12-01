@@ -307,8 +307,8 @@ ER.refreshIfIdle = () => {
 };
 setInterval(() => { if (syncPending) ER.refreshIfIdle(); }, 4000);
 document.addEventListener("input", (e) => { const f = e.target.closest && e.target.closest("#app form"); if (f) f.dataset.dirty = "1"; }, true);
-// Supabase Realtime: changes made on other devices arrive within seconds (needs the tables in the supabase_realtime
-// publication: supabase/pending/20261207000000_realtime_sync.sql). Row-level security applies to every event.
+// Supabase Realtime: changes made on other devices arrive within seconds (tables published by
+// supabase/migrations/20261207000000_realtime_sync.sql). Row-level security applies to every event.
 const LIVE_TABLES = ["rentals", "payments", "cars", "customers", "expenses", "maintenance_records", "car_insurances", "notifications", "booking_requests"];
 ER.subscribeLive = () => {
   if (liveChannel) { try { sb.removeChannel(liveChannel); } catch { /* ignore */ } liveChannel = null; }

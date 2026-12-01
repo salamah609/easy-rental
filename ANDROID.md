@@ -32,6 +32,7 @@ These are the parts automated tests cannot reach (real sensor, camera, notificat
 6. Turn on Airplane mode: the offline banner appears; turn it off: it disappears and the data refreshes.
 7. Switch Android to dark mode, and the app language to English and back to Arabic: layout, status bar and text follow.
 8. Back gesture: closes an open dialog first, then goes to the previous page.
+9. **Instant sync**: open the website on your computer and the app on the phone, both on Bookings; add or change a booking on the computer: the phone updates within a few seconds (and the other way round).
 
 ## What the app adds on the phone
 | Feature | How it works |
@@ -42,7 +43,7 @@ These are the parts automated tests cannot reach (real sensor, camera, notificat
 | PDFs and exports | Contracts, receipts, invoices, inspection reports, CSV exports and QR codes open the **Android share sheet**: save to Files/Drive, or send by **WhatsApp**, e-mail… |
 | Printing | Android print dialog (any printer, or Save as PDF). |
 | Notifications | New alerts (overdue rentals and payments, unpaid balances, insurance and licence expiry, oil change and maintenance due, new online bookings…) and a reminder one hour before each pick-up and return. Settings → My account → This phone → **Notifications on this phone**; types muted under Notifications are not sent. |
-| Sync with the desktop | Data refreshes after every save, when the app returns to the foreground, when the connection comes back, and with **pull down to refresh**. Instant sync needs `supabase/pending/20261207000000_realtime_sync.sql` (pending approval). |
+| Sync with the desktop | **Instant**: a change made on the desktop (or another phone) appears within about 2 seconds, through Supabase Realtime; each user only receives changes they are allowed to see (row-level security). Also refreshes after every save, when the app returns to the foreground, when the connection comes back, and with **pull down to refresh**. A refresh never wipes a form you are typing in. |
 | Offline | A banner shows when there is no connection; nothing is lost while typing, and data refreshes when it comes back. |
 | Android integration | Back button/gesture (closes dialogs first), edge-to-edge display, keyboard keeps the field visible, status bar follows light/dark mode, Arabic RTL / English LTR. |
 | Double taps | A button that is still working ignores further taps (no duplicate payments or bookings). |
@@ -58,7 +59,6 @@ These are the parts automated tests cannot reach (real sensor, camera, notificat
   need Firebase Cloud Messaging: a Firebase project (`google-services.json`) and a server key for sending, plus a small
   database table for device tokens. Until then, alerts appear when the app is opened or running, and pick-up/return
   reminders fire on time even when it is closed.
-* **Instant sync** between devices: approve `supabase/pending/20261207000000_realtime_sync.sql`.
 
 ## Build it yourself
 ```bash
