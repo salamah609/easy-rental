@@ -22,6 +22,17 @@ native Android features on top.
 
 New test builds install over the previous one and keep you signed in.
 
+## Check on your phone (about 10 minutes)
+These are the parts automated tests cannot reach (real sensor, camera, notification tray). Please try each once:
+1. Sign in, then **close and reopen** the app: you are still signed in.
+2. My account → This phone → **Unlock with fingerprint** on; press Home, wait over a minute, reopen: the lock screen appears and your fingerprint opens it.
+3. Customers → Add customer → document field → **Take a photo**: the camera opens, the photo is attached; try **Choose from gallery** too.
+4. A booking → Payments → receipt → **PDF**: the share sheet opens; send it to yourself on **WhatsApp**. Then **Print** → Save as PDF.
+5. Allow notifications; create a booking that starts in about 1 h 10 min: a reminder arrives about 10 minutes later.
+6. Turn on Airplane mode: the offline banner appears; turn it off: it disappears and the data refreshes.
+7. Switch Android to dark mode, and the app language to English and back to Arabic: layout, status bar and text follow.
+8. Back gesture: closes an open dialog first, then goes to the previous page.
+
 ## What the app adds on the phone
 | Feature | How it works |
 |---|---|
