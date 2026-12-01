@@ -34,7 +34,7 @@ document.addEventListener("pointerover", (e) => { const el = e.target.closest("[
 document.addEventListener("pointermove", (e) => { if (!tip.classList.contains("hidden")) placeTip(e); });
 ER.hideTip = () => tip.classList.add("hidden");
 document.addEventListener("pointerout", (e) => { if (e.target.closest("[data-tip]") && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("[data-tip]"))) tip.classList.add("hidden"); });
-ER.monthLabel = (ym, short) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(S.lang === "ar" ? "ar-LB" : "en-GB", short ? { month: "short" } : { month: "long", year: "numeric" }); };
+ER.monthLabel = (ym, short) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(ER.intlLocale(), short ? { month: "short" } : { month: "long", year: "numeric" }); };
 
 // ---------------------------------------------------------------- period filter
 ER.periodOf = (q) => {

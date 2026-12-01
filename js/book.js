@@ -5,37 +5,33 @@
 const cfg = window.EASY_RENTAL_CONFIG, calc = window.ER.calc;
 const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: false } });
 const slug = (new URLSearchParams(location.search).get("c") || "").toLowerCase();
-const T = {
-  en: { title: "Book a car", pickup: "Pick-up", ret: "Return", location: "Pick-up location", search: "Show available cars", none: "No cars available for these dates. Try other dates.",
-    perDay: "/ day", estimate: "Estimated total", select: "Request this car", name: "Full name", phone: "Phone (WhatsApp)", email: "Email (optional)", message: "Message (optional)",
-    send: "Send booking request", back: "Back", doneT: "Request sent ✔", doneM: "We received your request and will confirm shortly by phone or WhatsApp.", notFound: "This booking page is not available.",
-    dates: "Return must be after pick-up.", deposit: "Deposit", km: "km/day included", unlimited: "Unlimited km", seats: "seats", auto: "Automatic", manual: "Manual", conflict: "Sorry, this car was just booked. Please choose another.",
-    rate: "Too many requests. Please call us.", invalid: "Please check your dates and contact details.", call: "Call", privacy: "Your details are only shared with this rental company to handle your booking.", ret_location: "Return location" },
-  ar: { title: "احجز سيارة", pickup: "الاستلام", ret: "الإرجاع", location: "مكان الاستلام", search: "عرض السيارات المتاحة", none: "لا توجد سيارات متاحة في هذه التواريخ. جرّب تواريخ أخرى.",
-    perDay: "/ يوم", estimate: "المجموع التقديري", select: "اطلب هذه السيارة", name: "الاسم الكامل", phone: "الهاتف (واتساب)", email: "البريد الإلكتروني (اختياري)", message: "رسالة (اختياري)",
-    send: "أرسل طلب الحجز", back: "رجوع", doneT: "تم إرسال الطلب ✔", doneM: "استلمنا طلبك وسنؤكد قريباً عبر الهاتف أو واتساب.", notFound: "صفحة الحجز هذه غير متاحة.",
-    dates: "يجب أن يكون الإرجاع بعد الاستلام.", deposit: "التأمين", km: "كم/يوم مشمولة", unlimited: "كيلومترات غير محدودة", seats: "مقاعد", auto: "أوتوماتيك", manual: "عادي", conflict: "عذراً، حُجزت هذه السيارة للتو. اختر سيارة أخرى.",
-    rate: "طلبات كثيرة. يرجى الاتصال بنا.", invalid: "يرجى التحقق من التواريخ وبيانات الاتصال.", call: "اتصل", privacy: "تُشارك بياناتك فقط مع شركة التأجير هذه لمعالجة حجزك.", ret_location: "مكان الإرجاع" },
-};
-let L = "ar", co = null, state = { from: null, to: null, cars: [], car: null, loc: "", retLoc: "" };
-const t = (k) => T[L][k] || T.en[k] || k;
+// texts live in the shared dictionary (i18n.js, keys "bk_…"); the visitor's language: ?lang= link, then their own
+// last choice on this device, then the rental company's default language
+const I = window.I18N, LANGS = ["ar", "en"], norm = (l) => (LANGS.includes(l) ? l : null);
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+let L = norm(new URLSearchParams(location.search).get("lang")) || norm(lsGet("er_book_lang")) || "ar", co = null, state = { from: null, to: null, cars: [], car: null, loc: "", retLoc: "" };
+const tl = (lang, k) => (I[lang] && I[lang]["bk_" + k]) ?? (I[lang] && I[lang][k]) ?? I.en["bk_" + k] ?? I.en[k] ?? k;
+const t = (k) => tl(L, k);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const $ = (s) => document.querySelector(s);
 // times on this page are the rental office's local time (company time zone)
 const tz = () => (co && co.timezone) || "Asia/Beirut";
 const local = (d) => { const p = calc.zonedParts(d, tz()); return `${p.date}T${p.time}`; };
 const parse = (v) => (v ? new Date(calc.zonedToIso(v, tz())) : null);
-const money = (n) => `${esc(co.currency)} ${(Math.round(n * 100) / 100).toLocaleString("en-US")}`;
+const NUM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }); // Latin digits and 1,234.50 separators in both languages
+const money = (n) => `<span dir="ltr">${esc(co.currency)} ${NUM.format(Math.round(n * 100) / 100)}</span>`;
 const pub = (p) => (p ? sb.storage.from("public-assets").getPublicUrl(p).data.publicUrl : null);
 function toast(m) { const el = $("#toast"); el.textContent = m; el.className = "toast bad"; setTimeout(() => el.classList.add("hidden"), 4000); }
-function errText(e) { const h = (e && e.hint) || ""; return h === "booking_conflict" ? t("conflict") : h === "rate_limited" ? t("rate") : h.startsWith("invalid") ? t("invalid") : (e && e.message) || "Error"; }
+function errText(e) { const h = (e && e.hint) || ""; return h === "booking_conflict" ? t("conflict") : h === "rate_limited" ? t("rate") : h.startsWith("invalid") ? t("invalid") : /fetch|network/i.test((e && e.message) || "") ? t("offline") : t("error"); }
 
 function head() {
   return `<div class="bk-head"><div class="row">${co.logo_path ? `<img src="${esc(pub(co.logo_path))}" alt="">` : ""}<div><h1>${esc(co.name)}</h1><div class="muted">${esc([co.address, co.phone].filter(Boolean).join(" · "))}</div></div></div>
-    <div class="row">${co.phone ? `<a class="btn sec sm" href="tel:${esc(co.phone)}">📞 ${t("call")}</a>` : ""}<button class="chip" id="lang">${L === "ar" ? "EN" : "ع"}</button></div></div>`;
+    <div class="row">${co.phone ? `<a class="btn sec sm" href="tel:${esc(co.phone)}">📞 ${t("call")}</a>` : ""}<button class="chip lang-chip" id="lang" lang="${L === "ar" ? "en" : "ar"}" aria-label="${esc(tl(L === "ar" ? "en" : "ar", "switchLanguage"))}">${tl(L === "ar" ? "en" : "ar", "langShort")}</button></div></div>`;
 }
 function render() {
   document.documentElement.lang = L; document.documentElement.dir = L === "ar" ? "rtl" : "ltr"; document.title = `${t("title")} — ${co.name}`;
+  document.querySelector('meta[name="description"]') && document.querySelector('meta[name="description"]').setAttribute("content", t("title"));
   const minStart = new Date(Date.now() + (co.min_lead_hours || 0) * 3600000);
   const from = state.from || new Date(Math.ceil(minStart.getTime() / 3600000) * 3600000 + 3600000);
   const to = state.to || new Date(from.getTime() + 2 * 86400000);
@@ -69,10 +65,18 @@ function render() {
 const fmt = (d) => { const p = calc.zonedParts(d, tz()); const [y, m, dd] = p.date.split("-"); return `${dd}/${m}/${y} ${p.time}`; };
 
 document.addEventListener("click", (e) => {
-  if (e.target.id === "lang") { L = L === "ar" ? "en" : "ar"; render(); }
+  if (e.target.closest("#lang")) { L = L === "ar" ? "en" : "ar"; lsSet("er_book_lang", L); render(); const b = $("#lang"); if (b) b.focus(); }
   if (e.target.id === "backBtn") { state.car = null; render(); }
   const b = e.target.closest("[data-car]"); if (b) { state.car = state.cars.find((c) => c.id === b.dataset.car); render(); window.scrollTo(0, 0); }
 });
+const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, x) => (v[x] !== undefined ? v[x] : m));
+document.addEventListener("invalid", (e) => {
+  const el = e.target, v = el.validity; el.setCustomValidity("");
+  if (v.valid) return;
+  el.setCustomValidity(v.valueMissing ? t("valMissing") : v.typeMismatch && el.type === "email" ? t("invalidEmail") : v.patternMismatch && el.type === "tel" ? t("invalidPhone")
+    : v.tooShort ? fill(t("valMinLength"), { n: el.minLength }) : v.rangeUnderflow ? t("tooSoon") : t("invalid"));
+}, true);
+document.addEventListener("input", (e) => { if (e.target.setCustomValidity) e.target.setCustomValidity(""); }, true);
 document.addEventListener("submit", async (e) => {
   e.preventDefault(); const f = e.target; const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
@@ -94,7 +98,9 @@ document.addEventListener("submit", async (e) => {
 
 (async () => {
   const { data, error } = await sb.rpc("public_company_profile", { p_slug: slug });
-  if (error || !data) { $("#book").innerHTML = `<div class="empty">${T.ar.notFound}<br>${T.en.notFound}</div>`; return; }
-  co = data; L = co.locale === "en" ? "en" : "ar"; render();
+  if (error || !data) { $("#book").innerHTML = `<div class="empty"><p lang="ar" dir="rtl">${tl("ar", "notFound")}</p><p lang="en" dir="ltr">${tl("en", "notFound")}</p></div>`; return; }
+  co = data;
+  if (!norm(new URLSearchParams(location.search).get("lang")) && !norm(lsGet("er_book_lang"))) L = norm(co.locale) || "ar";
+  render();
 })();
 })();

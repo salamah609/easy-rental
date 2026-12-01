@@ -9,6 +9,25 @@ _Last updated: 2026-11-30 (round 5: verification, production database upgrade)_
 
 **How to run tests:** `npm install` · `npm run build` · `npm test` · `npm run lint` (Deno) · `npm run test:functions` (Deno) · `node tests/e2e/smoke.js` · `npm run test:a11y` · `npm run test:db` (local PostgreSQL; production twin + upgrade on realistic data + 6 suites) · `npm run test:live` (needs network + test account).
 
+## Round 6 (2026-11-30): bilingual interface (Arabic / English)
+Built on the existing localization (no new library). Branch `ccr-5594a1c0-un7luy`, PR pending review.
+- **One dictionary**: `i18n.js`, one `[English, Arabic]` pair per key (1,206 keys). The booking portal's separate dictionary moved in (`bk_*` keys).
+  `ER.t(key, vars)` / `ER.tt` (escaped); `ER.inLang(lang, fn)` builds a document in another language without touching the screen.
+- **Per-user language**: saved on the user's account (Supabase Auth user metadata `lang`, no table or migration) and on the device.
+  Order at sign-in: choice just made on the sign-in screen → account preference → this device → company default. Switch: header,
+  sign-in and setup screens (`[data-act=lang]`), Settings → My account (`#uiLang`). RTL/LTR via `<html dir>`, set before first paint.
+- **Documents in their own language**: contracts (per booking, as before), receipts and inspection reports (default: the contract's
+  language), subscription invoices (preview with a language choice), CSV exports (menu: Arabic / English; data exported as entered).
+- **Messages**: form validation messages and all database / sign-in errors translated (`SERVER_ERRORS` in `core.js`; a unit test fails
+  if a new `raise exception` has no translation). Unknown English server messages are never shown in the Arabic interface.
+- **Formatting**: Latin digits with `1,234.50` separators in both languages (Lebanese business convention; Arabic-locale separators
+  `1.234,5` would be misread), dd/mm/yyyy dates, month names per language (Levantine Arabic: تشرين الثاني). USD/LBP unchanged.
+- **Pending (needs approval, not applied)**: `supabase/pending/20261205000000_staff_alert_language.sql`: staff e-mail/WhatsApp alerts
+  in each member's own language (today: company default). Only matters once automatic alert delivery is switched on.
+- **Tests**: `npm run test:i18n` (306 checks: switching, persistence per user, RTL/LTR, untranslated text on 46 screens and 8
+  dialogs in both languages, validation, errors, documents, CSV, portal, phone/tablet layouts, data unchanged); 5 new unit tests;
+  DB suite `tests/db/i18n_staff_language.sql`.
+
 ## Round 5 (2026-11-30): verification, fixes, deployment
 - **Production-twin database** (`tests/db/local/`): a local PostgreSQL 16 with a minimal Supabase stand-in replays the original tables (taken read-only from the production catalog — they were never in the repository), all 10 migrations and the production-only objects of the original app. A catalog fingerprint (columns, constraints, functions, function privileges, indexes, policies, RLS flags, table and column grants) is **identical to production**; triggers differ only by Supabase's internal storage triggers. `run.sh --pending` then seeds realistic data, applies all pending files **in order**, proves every existing row is unchanged (only intended change: Free Trial allows 2 branches) and runs all DB suites (security & tenant isolation 70 checks, analytics, staff WhatsApp 19, phase 6 10). Runs in CI.
 - **Migration order**: `migrations/*` (applied) → `pending/20261130000000_notification_delivery.sql` → `20261201000000_audit_fixes.sql` → `20261202000000_round4.sql` → `20261203000000_hardening.sql`. The only function redefined across pending files is `queue_deliveries` (later version is the superset).

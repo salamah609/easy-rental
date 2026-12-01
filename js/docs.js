@@ -110,7 +110,7 @@ ER.inspectionPanel = (r) => {
       ${ER.kpi(t("kmDriven"), `<span dir="ltr">${ER.fmtNum(drove)} km</span>`)}${ER.kpi(t("fuelDiff"), `${fuelD > 0 ? "+" : ""}${fuelD}/8`, { cls: fuelD < 0 ? "neg" : "" })}
       ${ER.kpi(t("newDamages"), newD.length, { cls: newD.length ? "neg" : "pos" })}${ER.kpi(t("missingAccessories"), Object.values(ret.accessories || {}).filter((v) => !v).length)}</div></div>`;
   }
-  return `<div class="row end"><button class="btn sm sec" data-act="inspPdf" data-id="${esc(r.id)}" ${pick || ret ? "" : "disabled"}>📄 ${tt("inspectionReport")}</button></div>${cmp}<div class="grid-2">${col(pick, "pickup")}${col(ret, "return")}</div>`;
+  return `<div class="row end gap-s">${ER.langSelect("insp_lang", r.contract_language || S.lang, `id="inspLang" class="sm" aria-label="${tt("documentLanguage")}" title="${tt("documentLanguage")}"`)}<button class="btn sm sec" data-act="inspPdf" data-id="${esc(r.id)}" ${pick || ret ? "" : "disabled"}>📄 ${tt("inspectionReport")}</button></div>${cmp}<div class="grid-2">${col(pick, "pickup")}${col(ret, "return")}</div>`;
 };
 
 // PDF inspection report with photos embedded
@@ -119,6 +119,7 @@ ER.actions.inspPdf = async (el) => {
   const rows = ER.check(await sb.from("inspections").select("*").eq("rental_id", r.id));
   const urls = await ER.signedUrls(rows.flatMap((x) => x.photos || []));
   const car = ER.carById(r.car_id) || {}; const co = S.company;
+  const L = ER.docLang(el, (ER.$("#inspLang") || {}).value || r.contract_language);
   const sec = (i) => !i ? "" : `<h3>${tt("insp_" + i.kind)} — ${ER.fmtDateTime(i.performed_at)}</h3><table>
     ${[[t("odometer"), ER.fmtNum(i.odometer_km)], [t("fuel"), `${i.fuel_level ?? "—"}/8`], [t("exterior"), i.exterior_condition ? tt("cond_" + i.exterior_condition) : "—"],
       [t("interior"), i.interior_condition ? tt("cond_" + i.interior_condition) : "—"], [t("damages"), esc((i.damages || []).map(dmgText).join(" · ") || "—")],
@@ -126,10 +127,10 @@ ER.actions.inspPdf = async (el) => {
       [t("employee"), esc(i.employee_name || "")], [t("notes"), esc(i.notes || "")]].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>
     <div class="photos">${(i.photos || []).map((p) => (urls[p] ? `<img src="${esc(urls[p])}" crossorigin="anonymous">` : "")).join("")}</div>
     ${i.customer_signature ? `<div class="sig-line">${tt("customerSignature")}<br><img class="sig-img" src="${esc(i.customer_signature)}"></div>` : ""}`;
-  const html = `<div class="doc" dir="${S.lang === "ar" ? "rtl" : "ltr"}" lang="${S.lang}"><div class="doc-head"><div><h2>${esc(co.name)}</h2><div>${esc(co.phone || "")}</div></div>
+  const html = ER.inLang(L, () => `<div class="doc" dir="${ER.dir(L)}" lang="${L}"><div class="doc-head"><div><h2>${esc(co.name)}</h2><div>${esc(co.phone || "")}</div></div>
     <div class="doc-no">${tt("inspectionReport")}<br>${tt("contract")} <b>#${esc(r.contract_no)}</b></div></div>
     <table><tr><th>${tt("vehicle")}</th><td>${esc(ER.carName(car))} — ${esc(car.plate || "")}</td></tr><tr><th>${tt("customer")}</th><td>${esc(r.customer_name)}</td></tr></table>
-    ${sec(rows.find((x) => x.kind === "pickup"))}${sec(rows.find((x) => x.kind === "return"))}</div>`;
+    ${sec(rows.find((x) => x.kind === "pickup"))}${sec(rows.find((x) => x.kind === "return"))}</div>`);
   await ER.pdf(html, `inspection-${r.contract_no}.pdf`, el);
 };
 
@@ -301,11 +302,11 @@ ER.contractPanel = (r) => {
   const list = (data && !data.__error) ? data : [];
   const canGen = ER.canWrite() && ER.canAny("rentals.create", "rentals.manage");
   return `<div class="card"><div class="row between"><h3>${tt("digitalContracts")}</h3>
-    ${canGen ? `<div class="row gap-s">${ER.select("ctLang", [["ar", "العربية"], ["en", "English"]], r.contract_language || S.company.locale || S.lang, 'id="ctLang" aria-label="Language"')}
+    ${canGen ? `<div class="row gap-s">${ER.langSelect("ctLang", r.contract_language || S.company.locale || S.lang, `id="ctLang" aria-label="${tt("documentLanguage")}"`)}
       <button class="btn sm" data-act="genContract" data-id="${esc(r.id)}">＋ ${tt("generateContract")}</button></div>` : ""}</div>
     <p class="muted small">${tt("contractVersionsHint")}</p>
     ${list.length ? `<table class="tbl"><thead><tr><th>${tt("version")}</th><th>${tt("date")}</th><th>${tt("language")}</th><th>${tt("status")}</th><th></th></tr></thead><tbody>
-      ${list.map((v) => `<tr><td>v${v.version}</td><td>${ER.fmtDateTime(v.created_at)}</td><td>${v.language === "ar" ? "العربية" : "English"}</td>
+      ${list.map((v) => `<tr><td>v${v.version}</td><td>${ER.fmtDateTime(v.created_at)}</td><td>${esc(ER.langName(v.language))}</td>
         <td>${v.signed_at ? ER.badge("ok", t("signedOn") + " " + ER.fmtDate(v.signed_at)) : ER.badge("due", t("unsigned"))}</td>
         <td><div class="row gap-s nowrap"><button class="btn xs" data-act="ctPdf" data-id="${esc(v.id)}">📄 PDF</button><button class="btn xs sec" data-act="ctPrint" data-id="${esc(v.id)}">🖨</button>
         ${!v.signed_at && canGen ? `<button class="btn xs sec" data-act="ctSign" data-id="${esc(v.id)}">✍️ ${tt("sign")}</button>` : ""}

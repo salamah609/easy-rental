@@ -51,3 +51,68 @@ test("service worker caches only files that exist", () => {
     for (const m of html.matchAll(/<script src="([^"]+)"/g)) assert.ok(list.includes(m[1]), `${page}: ${m[1]} not cached`);
   }
 });
+
+// ---------------------------------------------------------------- bilingual completeness (i18n round)
+const read = (f) => fs.readFileSync(path.join(__dirname, "../..", f), "utf8");
+const AR = /[؀-ۿ]/;
+
+test("every entry has a non-empty English and Arabic text, and the Arabic is really Arabic", () => {
+  const bad = Object.keys(en).filter((k) => !String(en[k]).trim() || !String(ar[k]).trim());
+  assert.deepEqual(bad, [], "empty translations");
+  // brand / technical entries that are legitimately identical in both languages
+  const same = new Set(["tr_cvt", "gps", "feat_gps"]);
+  const notArabic = Object.keys(ar).filter((k) => !same.has(k) && !AR.test(ar[k]) && /[a-z]{3}/i.test(ar[k]));
+  assert.deepEqual(notArabic, [], "Arabic values without Arabic text");
+  const arabicInEn = Object.keys(en).filter((k) => AR.test(en[k]));
+  assert.deepEqual(arabicInEn, [], "English values containing Arabic");
+});
+
+test("booking portal texts come from the shared dictionary in both languages", () => {
+  const src = read("js/book.js");
+  assert.ok(!/const T = \{/.test(src), "book.js must not keep its own dictionary");
+  const keys = new Set([...src.matchAll(/\bt\("([A-Za-z0-9_]+)"\)/g)].map((m) => m[1]));
+  const missing = [...keys].filter((k) => !((("bk_" + k) in en && ("bk_" + k) in ar) || (k in en && k in ar)));
+  assert.deepEqual(missing, []);
+  assert.match(read("book.html"), /<script src="i18n\.js"><\/script>[\s\S]*<script src="js\/book\.js">/);
+});
+
+test("prefixed keys built at runtime exist (languages, plans, template variables)", () => {
+  const need = ["lang_ar", "lang_en", "switchLanguage", "documentLanguage", "interfaceLanguage",
+    ...["trial", "basic", "pro", "professional", "enterprise", "inactive"].map((p) => "plan_" + p),
+    ...["customer", "car", "returnDate", "balance", "contractNo", "company", "alertText"].map((v) => "waVar_" + v),
+    ...["valMissing", "valSelect", "valCheck", "valFile", "valUrl", "valNumber", "valMin", "valMax", "valMinLength", "valMaxLength", "valStep", "valPattern"]];
+  assert.deepEqual(need.filter((k) => !(k in en) || !(k in ar)), []);
+  // the variables listed in Settings match the template parameters notify-dispatch sends
+  const admin = read("js/admin.js"), lib = read("supabase/pending/functions/notify-dispatch/lib.js");
+  const ui = JSON.stringify(eval("(" + admin.match(/const WA_PARAMS = (\{[^;]+\});/)[1] + ")"));
+  for (const k of ["return_reminder", "overdue_notice", "payment_reminder", "staff_alert"]) assert.ok(ui.includes(k) && lib.includes(k), k);
+});
+
+test("no hard-coded Arabic interface text outside the dictionary", () => {
+  // allowed: language names in their own script (core.js), Arabic punctuation/digit handling (core.js, textpdf.js)
+  const allowed = { "js/core.js": [/const NATIVE = /, /textToDamages/], "js/textpdf.js": [/./] };
+  const bad = [];
+  for (const f of fs.readdirSync(path.join(__dirname, "../../js")).map((x) => "js/" + x).concat(["index.html", "book.html", "sw.js"])) {
+    read(f).split("\n").forEach((line, i) => {
+      if (AR.test(line.replace(/\/\/.*$/, "")) && !(allowed[f] || []).some((re) => re.test(line))) bad.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("every error the database can raise is shown in the user's language", () => {
+  const core = read("js/core.js");
+  const list = vm.runInNewContext(core.match(/const SERVER_ERRORS = (\[[\s\S]*?\n\]);/)[1]);
+  for (const [, key] of list) assert.ok(key in en && key in ar, "missing key " + key);
+  const handledHints = ["booking_conflict", "plan_limit_", "vehicle_unavailable", "plan_feature", "exceeds_deposit", "exceeds_paid", "phone_required", "invalid_phone"];
+  const unmapped = [];
+  for (const f of fs.readdirSync(path.join(__dirname, "../../supabase/migrations"))) {
+    const sql = read("supabase/migrations/" + f);
+    for (const m of sql.matchAll(/raise exception\s+'([^']*)'([^;]*);/gi)) {
+      const msg = m[1].replace(/%/g, "1"), hint = (m[2].match(/hint\s*=\s*'([^']*)'/) || [])[1] || "";
+      if (handledHints.some((h) => hint.startsWith(h))) continue;
+      if (!list.some(([re]) => re.test(msg))) unmapped.push(`${f}: ${m[1]}`);
+    }
+  }
+  assert.deepEqual([...new Set(unmapped)], []);
+});

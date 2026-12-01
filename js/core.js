@@ -35,6 +35,47 @@ const t = (ER.t = (k, vars) => {
   return s;
 });
 ER.tt = (k, vars) => esc(t(k, vars));
+ER.has = (k) => k in window.I18N.en;
+// built-in subscription plans have professional names in both languages; any other plan keeps its stored name
+ER.planName = (p, id) => { const k = "plan_" + ((p && p.id) || id); return ER.has(k) ? t(k) : (p && p.name) || id || ""; };
+
+// ---------------------------------------------------------------- language
+// Supported languages. Each user's choice is saved on their account (auth user metadata, no table needed) so it follows them to every device;
+// the device remembers the last choice for the sign-in screen. Documents (contracts, receipts, invoices, reports) have their own language.
+ER.LANGS = ["ar", "en"];
+ER.normLang = (l) => (ER.LANGS.includes(l) ? l : null);
+const NATIVE = { ar: "العربية", en: "English" };
+ER.langNative = (l) => NATIVE[l] || l; // a language's own name (language pickers)
+ER.langName = (l) => t("lang_" + l); // a language's name in the current UI language (labels, tables)
+ER.langOptions = () => ER.LANGS.map((l) => [l, NATIVE[l]]);
+ER.langSelect = (name, value, attrs = "") => `<select name="${esc(name)}" ${attrs}>${ER.langOptions().map(([v, l]) => `<option value="${v}" lang="${v}" ${v === value ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+ER.dir = (l = S.lang) => (l === "ar" ? "rtl" : "ltr");
+ER.applyLang = () => { document.documentElement.lang = S.lang; document.documentElement.dir = ER.dir(); document.title = t("appName"); };
+// switch the interface language; persist: "device" (sign-in screen) or "account" (signed in: device + user profile)
+ER.setLang = async (lang, persist = "account") => {
+  lang = ER.normLang(lang); if (!lang) return;
+  if (lang !== S.lang) { const tst = $("#toast"); if (tst) tst.classList.add("hidden"); } // a message in the previous language would linger
+  S.lang = lang; lsSet("er_lang", lang); ER.applyLang();
+  if (persist !== "account" || !S.user) return;
+  if ((S.user.user_metadata || {}).lang === lang) return;
+  S.user.user_metadata = { ...(S.user.user_metadata || {}), lang };
+  // saving the preference must never interrupt the app (offline, expired session): the device keeps the choice either way
+  try { const { error } = await sb.auth.updateUser({ data: { lang } }); if (error) console.warn("language preference not saved", error); }
+  catch (e) { console.warn("language preference not saved", e); }
+};
+// document language picker shown above a document (receipt, invoice, inspection report, export); each button re-runs `act` with data-lang
+ER.docLang = (el, fallback) => ER.normLang(el && el.dataset && el.dataset.lang) || ER.normLang(fallback) || S.lang;
+ER.docLangBar = (act, data, current) => `<div class="row gap-s doc-lang" role="group" aria-label="${ER.tt("documentLanguage")}"><span class="muted small">${ER.tt("documentLanguage")}</span>${ER.LANGS.map((l) =>
+  `<button type="button" class="chip ${l === current ? "on" : ""}" aria-pressed="${l === current}" data-act="${esc(act)}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")} data-lang="${l}" lang="${l}">${esc(NATIVE[l])}</button>`).join("")}</div>`;
+// run fn with another language active (synchronous only): builds a document in its own language without touching the UI
+ER.inLang = (lang, fn) => {
+  const prev = S.lang; S.lang = ER.normLang(lang) || prev;
+  try { return fn(); } finally { S.lang = prev; }
+};
+// Numbers and money use Latin digits with "1,234.50" separators in both languages (the convention on Lebanese business
+// documents; Arabic-locale separators "1.234,5" would be misread). Month and weekday names follow the interface language.
+const NUM_FMT = {};
+ER.intlLocale = (l = S.lang) => (l === "ar" ? "ar-LB-u-nu-latn" : "en-GB");
 ER.uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
   const r = (Math.random() * 16) | 0; return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); }));
 
@@ -45,7 +86,10 @@ ER.curSymbol = () => (S.company && S.company.currency) || "$";
 ER.rates = () => ({ [ER.baseCur()]: 1, ...(settings().exchange_rates || {}) });
 ER.currencies = () => Object.keys(ER.rates());
 
-function fmtNum(n, max = 2) { return (Math.round(num(n) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: max }); }
+function fmtNum(n, max = 2) {
+  const f = NUM_FMT[max] || (NUM_FMT[max] = new Intl.NumberFormat("en-US", { maximumFractionDigits: max }));
+  return f.format(Math.round(num(n) * 100) / 100);
+}
 ER.fmtNum = fmtNum;
 ER.money = (n, cur) => `<span class="money" dir="ltr">${esc(cur && cur !== ER.baseCur() ? cur : ER.curSymbol())} ${fmtNum(n)}</span>`;
 ER.moneyText = (n, cur) => `${cur && cur !== ER.baseCur() ? cur : ER.curSymbol()} ${fmtNum(n)}`;
@@ -134,12 +178,55 @@ ER.errMsg = (e) => {
   if (hint === "exceeds_paid") return t("exceedsPaid");
   if (hint === "phone_required") return t("phoneRequiredForWa");
   if (hint === "invalid_phone") return t("invalidPhone");
+  for (const [re, key] of SERVER_ERRORS) if (re.test(msg)) return t(key); // specific messages first
   if (code === "23505") return t("errDuplicate");
   if (code === "42501" || /row-level security|permission denied/.test(msg)) return t("errForbidden");
-  if (code === "23514") return t("errInvalid") + (msg ? ": " + msg : "");
   if (/Failed to fetch|NetworkError|Load failed/.test(msg)) return t("offline");
+  if (code === "23514") return t("errInvalid");
+  // an unrecognised server message is English-only: keep it for the developer console, show a translated text
+  if (S.lang !== "en" && /^[\x20-\x7e]+$/.test(msg) && (e.code || e.status || e.hint !== undefined)) { console.warn("untranslated server message:", msg); return t("error"); }
   return msg;
 };
+// stable messages raised by the database and by Supabase Auth -> translation keys
+const SERVER_ERRORS = [
+  [/subscription fields can only be changed/i, "errForbidden"], [/subscription inactive/i, "errInactive"], [/not authenticated|JWT expired|invalid JWT/i, "errSession"],
+  [/invalid or expired invitation/i, "errInvitation"], [/car is currently rented/i, "errCarRented"], [/return time must be after pick-up/i, "dateOrder"],
+  [/vehicle is in maintenance|vehicle is not available/i, "errVehicleUnavailable"], [/deposit movements must be linked/i, "errDepositNoRental"],
+  [/payment already voided/i, "errAlreadyVoided"], [/payments cannot be modified/i, "errPaymentImmutable"], [/reason is required to void/i, "errVoidReason"],
+  [/generated contract cannot be altered/i, "errContractLocked"], [/contract already signed/i, "errContractSigned"], [/feature not in plan/i, "errPlanFeature"],
+  [/too many requests/i, "errRateLimited"], [/too many companies/i, "errTooManyCompanies"], [/name too long/i, "errNameTooLong"],
+  [/booking is cancelled/i, "errBookingCancelled"], [/invalid schedule/i, "errInvalidSchedule"], [/no price for that billing cycle/i, "errNoPrice"],
+  [/invoice not found|member not found|^not found$|booking not available/i, "notFound"], [/invoice is void/i, "errInvoiceVoid"], [/add your mobile number first/i, "phoneRequiredForWa"],
+  [/^forbidden$|^permission denied$/i, "errForbidden"], [/invalid (dates|cycle|status|timestamp|token)|unknown (plan|feature|provider)/i, "errInvalid"],
+  [/invalid contact details|invalid email/i, "invalidEmail"],
+  [/Invalid login credentials/i, "errLogin"], [/Email not confirmed/i, "errEmailNotConfirmed"], [/User already registered|already been registered/i, "errUserExists"],
+  [/Password should be|weak password/i, "passwordHint"], [/rate limit|too many/i, "errRateLimited"], [/New password should be different/i, "errSamePassword"],
+];
+
+// ---------------------------------------------------------------- form validation in the interface language
+// (the browser's own messages follow the device language, not the app's)
+ER.validityMessage = (el) => {
+  const v = el.validity;
+  if (v.valueMissing) return t(el.type === "checkbox" ? "valCheck" : el.tagName === "SELECT" || el.type === "radio" ? "valSelect" : el.type === "file" ? "valFile" : "valMissing");
+  if (v.typeMismatch) return t(el.type === "email" ? "invalidEmail" : el.type === "url" ? "valUrl" : "errInvalid");
+  if (v.badInput) return t(el.type === "number" ? "valNumber" : "errInvalid");
+  if (v.rangeUnderflow) return t("valMin", { n: el.min });
+  if (v.rangeOverflow) return t("valMax", { n: el.max });
+  if (v.tooShort) return t("valMinLength", { n: el.minLength });
+  if (v.tooLong) return t("valMaxLength", { n: el.maxLength });
+  if (v.stepMismatch) return t("valStep");
+  if (v.patternMismatch) return el.title || t("valPattern");
+  return "";
+};
+const clearValidity = (form) => { if (form) for (const el of form.elements) if (el.setCustomValidity) el.setCustomValidity(""); };
+document.addEventListener("invalid", (e) => { const el = e.target; if (!el.setCustomValidity) return; el.setCustomValidity(""); if (!el.validity.valid) el.setCustomValidity(ER.validityMessage(el)); }, true);
+for (const ev of ["input", "change"]) document.addEventListener(ev, (e) => { if (e.target && e.target.setCustomValidity) e.target.setCustomValidity(""); }, true);
+// before the browser validates a submit (click or Enter), drop messages left from an earlier attempt (values may have been changed by script)
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button[type=submit],input[type=submit],button:not([type])"); if (b && b.form) clearValidity(b.form); }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && e.target.form) clearValidity(e.target.form); }, true);
+// close an open dropdown menu (<details class="menu">) on outside click or Escape
+document.addEventListener("click", (e) => { for (const d of document.querySelectorAll("details.menu[open]")) if (!d.contains(e.target)) d.open = false; });
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; for (const d of document.querySelectorAll("details.menu[open]")) { d.open = false; const s = d.querySelector("summary"); if (s) s.focus(); } });
 // user-input validation (plain Error without a server code) is not a crash: warn instead of error
 ER.fail = (e) => { (e && e.constructor === Error && !e.code ? console.warn : console.error)(e); ER.toast(ER.errMsg(e), "bad"); };
 ER.check = (res) => { if (res && res.error) throw res.error; return res ? res.data : null; };
@@ -279,6 +366,9 @@ ER.tabsBar = (tabs, current, base) => `<nav class="subtabs" role="tablist">${tab
 ER.segm = (act, options, current) => `<div class="seg" role="group">${options.map(([v, l]) => `<button type="button" class="${v === current ? "on" : ""}" aria-pressed="${v === current}" data-act="${act}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>`;
 ER.carOptions = (_selected, filter) => S.cars.filter((c) => (!filter || filter(c))).map((c) => [c.id, `${ER.carName(c)} — ${c.plate}`]);
 
+// CSV export button with a language choice (native <details> menu: keyboard and screen-reader friendly)
+ER.csvMenu = (id, name) => `<details class="menu csv-menu"><summary class="btn sm sec" aria-label="${ER.tt("exportCsv")}">⬇ CSV</summary><div class="menu-pop" role="group" aria-label="${ER.tt("documentLanguage")}">
+  ${ER.LANGS.map((l) => `<button type="button" class="btn sm ghost block" data-act="tblCsv" data-tbl="${esc(id)}" data-name="${esc(name)}" data-lang="${l}" lang="${l}">${esc(NATIVE[l])}</button>`).join("")}</div></details>`;
 // ---- data table: client-side search, sort, pagination
 // cols: [{ key, label, render(row) -> html, sort: (row) => value, cls }]
 ER.table = (id, { cols, rows, search, pageSize = 25, rowAct, rowId = (r) => r.id, empty, defaultSort, toolbar = "", exportName }) => {
@@ -297,7 +387,7 @@ ER.table = (id, { cols, rows, search, pageSize = 25, rowAct, rowId = (r) => r.id
   const head = cols.map((c) => `<th class="${c.cls || ""}" scope="col" ${st.sort === c.key ? `aria-sort="${st.dir > 0 ? "ascending" : "descending"}"` : ""}>${c.sort !== false && c.label ? `<button class="th-sort" data-act="tblSort" data-tbl="${id}" data-k="${c.key}">${esc(c.label)}${st.sort === c.key ? (st.dir > 0 ? " ▲" : " ▼") : ""}</button>` : c.label ? esc(c.label) : `<span class="sr-only">${ER.tt(c.key === "photo" ? "photo" : "actions")}</span>`}</th>`).join("");
   const body = view.map((r) => `<tr ${rowAct ? `class="clickable" data-act="${rowAct}" data-id="${esc(rowId(r))}" tabindex="0"` : ""}>${cols.map((c) => `<td class="${c.cls || ""}" data-l="${esc(c.label || "")}">${c.render ? c.render(r) : esc(r[c.key] ?? "—")}</td>`).join("")}</tr>`).join("");
   return `<div class="tbl-wrap">
-    ${search || toolbar || exportName ? `<div class="toolbar">${search ? `<input type="search" class="tbl-q" data-tblq="${id}" placeholder="${ER.tt("search")}" value="${esc(st.q)}" aria-label="${ER.tt("search")}">` : ""}${toolbar}${exportName ? `<button class="btn sm sec" data-act="tblCsv" data-tbl="${id}" data-name="${esc(exportName)}">⬇ CSV</button>` : ""}</div>` : ""}
+    ${search || toolbar || exportName ? `<div class="toolbar">${search ? `<input type="search" class="tbl-q" data-tblq="${id}" placeholder="${ER.tt("search")}" value="${esc(st.q)}" aria-label="${ER.tt("search")}">` : ""}${toolbar}${exportName ? ER.csvMenu(id, exportName) : ""}</div>` : ""}
     ${list.length ? `<div class="tbl-scroll"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     ${pages > 1 ? `<div class="pager"><button class="btn sm sec" data-act="tblPage" data-tbl="${id}" data-d="-1" ${st.page ? "" : "disabled"}>‹</button><span>${st.page + 1} / ${pages} · ${list.length}</span><button class="btn sm sec" data-act="tblPage" data-tbl="${id}" data-d="1" ${st.page < pages - 1 ? "" : "disabled"}>›</button></div>` : `<div class="pager muted">${list.length} ${ER.tt("rows")}</div>`}`
     : ER.empty(st.q ? t("noMatches") : empty)}
@@ -479,7 +569,17 @@ Object.assign(ER.actions, {
   nav: (el) => { S.navOpen = false; ER.go(el.dataset.href.replace(/^#\//, "")); },
   tblSort: (el) => { const st = S.tables[el.dataset.tbl]; if (st.sort === el.dataset.k) st.dir *= -1; else { st.sort = el.dataset.k; st.dir = 1; } ER.render(); },
   tblPage: (el) => { S.tables[el.dataset.tbl].page += Number(el.dataset.d); ER.render(); },
-  tblCsv: (el) => { const d = ER.tableData[el.dataset.tbl]; if (d) ER.csv(el.dataset.name, d.cols.filter((c) => c.label), d.list); },
+  // export in the chosen language: the page's table definition is rebuilt off-screen in that language (headings and
+  // statuses translated; customer names, plates and other entered data exported exactly as stored)
+  tblCsv: (el) => {
+    const L = ER.docLang(el), ui = S.lang, menu = el.closest("details"); if (menu) menu.open = false;
+    const rebuild = () => { const v = ER.views[S.route.name]; if (v) try { v.render(S.route); } catch (e) { console.warn(e); } };
+    ER.inLang(L, () => {
+      if (L !== ui || !ER.tableData[el.dataset.tbl]) rebuild();
+      const d = ER.tableData[el.dataset.tbl]; if (d) ER.csv(el.dataset.name, d.cols.filter((c) => c.label), d.list);
+    });
+    if (L !== ui) rebuild(); // restore the interface-language table definitions
+  },
   openDoc: async (el) => ER.openDoc(el.dataset.path, el.dataset.bucket || "documents"),
   delDoc: async (el) => {
     if (!(await ER.confirm({ title: t("deleteDocument"), danger: true, confirmText: t("delete") }))) return;

@@ -24,7 +24,8 @@ ER.mountMaps = async () => {
     if (!el.isConnected || el.dataset.mounted) continue;
     el.dataset.mounted = "1"; el.innerHTML = "";
     let spec; try { spec = JSON.parse(el.dataset.map); } catch { continue; }
-    const map = L.map(el, { scrollWheelZoom: false, attributionControl: true });
+    const map = L.map(el, { scrollWheelZoom: false, attributionControl: true, zoomControl: false });
+    L.control.zoom({ zoomInTitle: ER.t("zoomIn"), zoomOutTitle: ER.t("zoomOut") }).addTo(map); // labels in the interface language
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
     const bounds = [];
