@@ -1,0 +1,77 @@
+# Builds the Easy Rental Android app (Capacitor) as an installable test APK and publishes it as a downloadable artifact.
+# No secrets are used: the app talks to the same Supabase project as the website, with the same public (publishable) key.
+# Test builds are signed with a persistent TEST key kept in the Actions cache (never in the repository) so a new APK installs
+# over the previous one. Google Play releases need a separate upload key (see ANDROID.md).
+name: android
+on:
+  push:
+    branches: [main, "android/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Web app checks (same as the website)
+        run: npm run build && npm test
+      - name: Assemble the app's web files
+        run: scripts/build_www.sh
+      - name: Copy web files and plugins into the Android project
+        run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Validate the Gradle wrapper (supply-chain check)
+        uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test signing key (persistent, cached; created on first run)
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ~/.easyrental-test-key
+          key: easyrental-android-test-key-v1
+      - name: Create the test signing key if missing
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.easyrental-test-key
+          openssl rand -hex 24 > ~/.easyrental-test-key/password
+          keytool -genkeypair -v -keystore ~/.easyrental-test-key/test.keystore -alias easyrental-test -keyalg RSA -keysize 4096 \
+            -validity 10000 -storepass "$(cat ~/.easyrental-test-key/password)" -keypass "$(cat ~/.easyrental-test-key/password)" \
+            -dname "CN=Easy Rental Test, O=Easy Rental, C=LB"
+      - name: Build the APK
+        working-directory: android
+        run: |
+          export TEST_KEYSTORE="$HOME/.easyrental-test-key/test.keystore"
+          export TEST_KEYSTORE_PASSWORD="$(cat "$HOME/.easyrental-test-key/password")"
+          ./gradlew --no-daemon assembleDebug
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+      - name: Verify the APK (package, version, Android levels, signature)
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label)" | tee badging.txt
+          grep -q "package: name='com.salamah.easyrental'" badging.txt
+          grep -q "versionCode='${{ github.run_number }}'" badging.txt
+          "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          mkdir -p dist && cp "$APK" "dist/EasyRental-1.0.${{ github.run_number }}-test.apk"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyRental-android-1.0.${{ github.run_number }}
+          path: dist/*.apk
+          retention-days: 30
+          if-no-files-found: error

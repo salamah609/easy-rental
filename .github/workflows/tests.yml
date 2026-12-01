@@ -24,6 +24,8 @@ jobs:
         run: node tests/e2e/i18n.js
       - name: Exchange rates, settled bookings, overdue vehicles
         run: node tests/e2e/fixes.js
+      - name: Android app adapters (Capacitor bridge stand-in)
+        run: node tests/e2e/native.js
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6

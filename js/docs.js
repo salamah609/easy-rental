@@ -330,7 +330,7 @@ ER.actions.ctPdf = async (el) => {
   try { await ER.textPdf(contractModel(v), name, el); }
   catch (e) { console.warn("text PDF unavailable, using the image PDF", e); await ER.pdf(contractHtml(v), name, el); }
 };
-ER.actions.ctPrint = async (el) => { const v = await getVersion(el.dataset.id); ER.$("#printArea").innerHTML = contractHtml(v); window.print(); };
+ER.actions.ctPrint = async (el) => { const v = await getVersion(el.dataset.id); ER.$("#printArea").innerHTML = contractHtml(v); ER.print(); };
 ER.actions.ctSign = async (el) => {
   const v = await getVersion(el.dataset.id);
   ER.sheet(`${t("sign")} — v${v.version}`, `<form class="form" id="ctSignForm" data-id="${esc(v.id)}" data-rental="${esc(v.rental_id)}">

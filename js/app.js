@@ -91,7 +91,7 @@ ER.forms.authForm = async (form) => {
   const fd = new FormData(form); const err = form.querySelector(".form-err"); err.classList.add("hidden");
   const email = String(fd.get("email") || "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { err.textContent = t("invalidEmail"); err.classList.remove("hidden"); return; }
-  const redirect = location.origin + location.pathname;
+  const redirect = ER.appUrl(); // e-mail links open the website (inside the Android app the page address is local)
   if (S.authMode === "reset") {
     ER.check(await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect }));
     S.authMsg = t("resetSent"); S.authMode = "login"; renderAuth(); return;
@@ -301,7 +301,8 @@ async function boot() {
   window.addEventListener("offline", () => ER.toast(t("offline"), "bad"));
   setInterval(() => { if (S.company && document.visibilityState === "visible") ER.loadNotifications(true); }, 5 * 60 * 1000);
   await start();
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  // offline cache for the website only (the Android app ships its files)
+  if ("serviceWorker" in navigator && location.protocol === "https:" && !ER.isNative()) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 ER.boot = boot;
 })();

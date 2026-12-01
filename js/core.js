@@ -36,6 +36,14 @@ const t = (ER.t = (k, vars) => {
 });
 ER.tt = (k, vars) => esc(t(k, vars));
 ER.has = (k) => k in window.I18N.en;
+
+// ---------------------------------------------------------------- platform: website or Android app (Capacitor)
+// Website behaviour is the default; js/native.js replaces these hooks when running inside the Android app.
+ER.isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+// address of the web app for links that leave this device (invites, booking page, QR codes, e-mail sign-in links)
+ER.appUrl = () => (ER.isNative() ? cfg.webUrl : location.origin + location.pathname);
+ER.openExternal = (url) => { window.open(url, "_blank", "noopener"); };
+ER.print = () => window.print();
 // built-in subscription plans have professional names in both languages; any other plan keeps its stored name
 ER.planName = (p, id) => { const k = "plan_" + ((p && p.id) || id); return ER.has(k) ? t(k) : (p && p.name) || id || ""; };
 
@@ -404,8 +412,7 @@ ER.csv = (name, cols, rows) => {
   const cell = (v) => { const s = String(v ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim(); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lines = [cols.map((c) => cell(c.label)).join(",")].concat(rows.map((r) => cols.map((c) => cell(c.csv ? c.csv(r) : c.render ? c.render(r) : r[c.key])).join(",")));
   const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${name}-${ER.today()}.csv`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return ER.saveBlob(blob, `${name}-${ER.today()}.csv`);
 };
 
 // ---- modal sheet
@@ -469,6 +476,7 @@ ER.upload = async (file, { entityType, entityId, kind = "other", bucket = "docum
 };
 ER.publicUrl = (path) => (path ? sb.storage.from("public-assets").getPublicUrl(path).data.publicUrl : null);
 ER.openDoc = async (path, bucket = "documents") => {
+  if (ER.isNative()) { const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, 600); if (error) throw error; ER.openExternal(data.signedUrl); return; }
   const w = window.open("", "_blank");
   const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, 600);
   if (error) { if (w) w.close(); throw error; }
@@ -519,7 +527,7 @@ ER.initPads = () => { ER.pads = {}; ER.$$("canvas.sig-pad").forEach((c) => { ER.
 ER.whatsapp = async (phone, text, meta = {}) => {
   if (!phone) { ER.toast(t("noPhone"), "bad"); return; }
   const n = ER.calc.waNumber(phone, settings().phone_country_code || "961");
-  window.open(`https://wa.me/${n}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+  ER.openExternal(`https://wa.me/${n}?text=${encodeURIComponent(text)}`);
   sb.from("message_log").insert({ company_id: S.company.id, channel: "whatsapp_link", status: "opened", to_address: n, body: text.slice(0, 4000),
     template_key: meta.key || null, rental_id: meta.rental_id || null, customer_id: meta.customer_id || null, created_by: S.user.id }).then(() => {});
 };

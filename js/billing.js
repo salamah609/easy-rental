@@ -73,7 +73,7 @@ Object.assign(ER.actions, {
   payByCard: async (el) => {
     el.disabled = true;
     try {
-      const { data, error } = await sb.functions.invoke("billing", { body: { invoice_id: el.dataset.id, return_url: location.origin + location.pathname + "#/settings/subscription" } });
+      const { data, error } = await sb.functions.invoke("billing", { body: { invoice_id: el.dataset.id, return_url: ER.appUrl() + "#/settings/subscription" } });
       if (error || !data || !data.url) throw new Error((data && data.error) || (error && error.message) || t("error"));
       ER.redirect(data.url);
     } finally { el.disabled = false; }
