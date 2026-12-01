@@ -69,6 +69,11 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "$APK" > signature.txt 2>&1 || { cat signature.txt; exit 1; }
           cat signature.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" signature.txt
+          # permissions after all plugins are merged: print them and refuse anything the app must not ask for
+          "$BT/aapt2" dump permissions "$APK" | tee permissions.txt
+          if grep -E "ACCESS_(FINE|COARSE|BACKGROUND)_LOCATION|READ_CONTACTS|RECORD_AUDIO|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_|MANAGE_EXTERNAL_STORAGE|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|READ_SMS|SEND_SMS|READ_PHONE_STATE|CALL_PHONE|SYSTEM_ALERT_WINDOW|QUERY_ALL_PACKAGES" permissions.txt; then
+            echo "::error::Unexpected permission in the APK (see above)"; exit 1
+          fi
           mkdir -p dist && cp "$APK" "dist/EasyRental-1.0.${{ github.run_number }}-test.apk"
           ls -la dist
       - uses: actions/upload-artifact@v4
