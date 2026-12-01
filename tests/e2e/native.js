@@ -24,6 +24,17 @@ const BRIDGE = () => {
     Browser: { open: async () => {} },
     WebPrint: { print: async () => {} },
     App: { addListener: (ev, fn) => { listeners[ev] = fn; return Promise.resolve({ remove() {} }); }, minimizeApp: async () => {} },
+    // 1x1 PNG from the "camera" and the "gallery"
+    Camera: { getPhoto: async () => ({ dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", format: "png" }),
+      pickImages: async () => ({ photos: [1, 2].map(() => ({ webPath: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", format: "png" })) }) },
+    LocalNotifications: { checkPermissions: async () => ({ display: window.__notifPerm || "granted" }), requestPermissions: async () => ({ display: window.__notifPerm || "granted" }),
+      getPending: async () => ({ notifications: window.__pending || [] }), schedule: async (o) => { window.__scheduled = (window.__scheduled || []).concat(o.notifications); return {}; },
+      cancel: async () => {}, createChannel: async () => {}, addListener: (ev, fn) => { listeners["notif:" + ev] = fn; return Promise.resolve({ remove() {} }); } },
+    Keyboard: { addListener: (ev, fn) => { listeners["kb:" + ev] = fn; return Promise.resolve({ remove() {} }); } },
+    BiometricAuthNative: { checkBiometry: async () => ({ isAvailable: true, deviceIsSecure: true }), internalAuthenticate: async () => { if (window.__bioFail) throw new Error("authenticationFailed"); } },
+    SystemBars: { setStyle: async () => {} },
+    SecureStorage: { internalGetItem: async (o) => ({ data: (window.__secure || {})[o.prefixedKey] ?? null }),
+      internalSetItem: async (o) => { (window.__secure = window.__secure || {})[o.prefixedKey] = o.data; }, internalRemoveItem: async (o) => { delete (window.__secure || {})[o.prefixedKey]; } },
   };
   window.Capacitor = {
     isNativePlatform: () => true, getPlatform: () => "android",
@@ -119,6 +130,87 @@ const BRIDGE = () => {
   ok(await page.evaluate(() => location.hash) === "#/customers", "back returns to the previous page");
   await go("dashboard"); await reset(); await back(true); await page.waitForTimeout(100);
   ok((await calls("App", "minimizeApp")).length === 1, "back on the dashboard minimises the app (does not close it)");
+
+  console.log("sign-in session in secure storage");
+  ok(await page.evaluate(() => window.ER.secureSession === true), "app keeps the session in Android Keystore-backed storage");
+  const moved = await page.evaluate(async () => { localStorage.setItem("sb-test-auth-token", "SESSION"); const v = await window.ER._sessionStore.getItem("sb-test-auth-token");
+    return { v, inSecure: (window.__secure || {}).er_session_sb_test_auth_token ?? (window.__secure || {})["er_session_sb-test-auth-token"], leftInLocal: localStorage.getItem("sb-test-auth-token") }; });
+  ok(moved.v === "SESSION" && moved.inSecure === "SESSION" && moved.leftInLocal === null, "a session saved by the website version is moved out of plain storage");
+  await page.evaluate(() => window.ER._sessionStore.removeItem("sb-test-auth-token"));
+  ok(await page.evaluate(() => !(window.__secure || {})["er_session_sb-test-auth-token"]), "signing out removes it");
+
+  console.log("camera, gallery and files");
+  await go("customers"); await page.click("button[data-act=custForm]"); await page.waitForSelector("#custForm");
+  const fileSel = "#custForm input[type=file]";
+  ok(await page.locator(fileSel).count() > 0, "customer form has a document/photo field");
+  await reset(); await page.locator(fileSel).first().dispatchEvent("click"); await page.waitForSelector("#pickRoot [data-pick=camera]");
+  ok(await page.locator("#pickRoot [data-pick]").count() >= 3 && await page.locator("#modalRoot #custForm").count() === 1, "photo field offers Camera / Gallery / Files, the form stays open underneath");
+  await page.click("#pickRoot [data-pick=camera]"); await page.waitForTimeout(300);
+  let cam = await calls("Camera", "getPhoto");
+  ok(cam.length === 1 && cam[0].args.source === "CAMERA" && cam[0].args.width === 1600 && cam[0].args.quality === 80, "camera opens with resizing (1600 px, quality 80)");
+  ok(await page.locator(fileSel).first().evaluate((e) => e.files.length === 1 && /^photo-\d+-\w+\.png$/.test(e.files[0].name) && e.files[0].size > 0), "the photo is put into the form field like a picked file");
+  await page.locator(fileSel).first().dispatchEvent("click"); await page.waitForSelector("#pickRoot [data-pick=gallery]");
+  await page.click("#pickRoot [data-pick=gallery]"); await page.waitForTimeout(300);
+  ok(await page.locator(fileSel).first().evaluate((e) => e.files.length === (e.multiple ? 3 : 1)), "gallery photos added (several for multi-photo fields)");
+  await page.locator(fileSel).first().dispatchEvent("click"); await page.waitForSelector("#pickRoot [data-pick]");
+  await back(true); await page.waitForTimeout(100);
+  ok(await page.locator("#pickRoot .modal").count() === 0 && await page.locator("#modalRoot #custForm").count() === 1, "back closes only the chooser");
+  await page.click("#modalRoot [data-act=close]");
+
+  console.log("phone notifications");
+  await page.evaluate(() => { const db = window.__db, iso = (h) => new Date(Date.now() + h * 3600e3).toISOString();
+    db.rentals.push({ id: "r-soon", company_id: "c-1", car_id: "car-n", customer_name: "ريتا نصر", status: "reserved", contract_no: 8, pickup_at: iso(5), return_due_at: iso(50), daily_rate: 30, rental_amount: 60,
+      charges: [], extensions: [], discount: 0, late_fee: 0, extra_km_charge: 0, paid_total: 0, deposit_held: 0, out_damages: [], in_damages: [], created_at: iso(-1) });
+    window.__scheduled = []; localStorage.removeItem("er_notified"); });
+  await page.evaluate(() => window.ER.reload()); await page.waitForTimeout(2200);
+  let sch = await page.evaluate(() => window.__scheduled || []);
+  const pick = sch.find((n) => n.extra && n.extra.route === "rentals/r-soon");
+  ok(pick && /ريتا نصر/.test(pick.body) && Math.abs(new Date(pick.schedule.at).getTime() - (Date.now() + 4 * 3600e3)) < 120e3, "pick-up reminder scheduled one hour before (" + (pick && pick.schedule.at) + ")");
+  ok(sch.some((n) => n.extra && n.extra.route === "rentals/r-n" && n.title === "Return due in one hour"), "return reminder scheduled");
+  ok(!sch.some((n) => !n.schedule), "first run: existing alerts are not pushed as new");
+  await page.evaluate(() => { window.__scheduled = []; window.__db.notifications.push({ id: "n-new", company_id: "c-1", type: "insurance_expiry", priority: "high",
+    params: { car: "Kia Rio", kind: "CP", days: 5, end_date: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10) }, created_at: new Date().toISOString() }); });
+  await page.evaluate(() => window.ER.loadNotifications()); await page.waitForTimeout(2200);
+  sch = await page.evaluate(() => window.__scheduled || []);
+  const now = sch.find((n) => !n.schedule);
+  ok(now && /Kia Rio/.test(now.body) && !/nt_|ntype_/.test(now.title + now.body) && now.channelId === "alerts" && now.smallIcon === "ic_stat_notify", `a new alert (insurance expiring) appears as a phone notification (${now && now.title}: ${now && now.body})`);
+  await page.evaluate(() => window.__listeners["notif:localNotificationActionPerformed"]({ notification: { extra: { route: "notifications" } } })); await page.waitForTimeout(300);
+  ok(await page.evaluate(() => location.hash) === "#/notifications", "tapping a notification opens the right page");
+  await page.evaluate(() => { window.ER.S.prefs = { muted_types: ["pickup_upcoming"] }; window.__scheduled = []; }); await page.evaluate(() => window.ER.syncPhoneNotifications()); await page.waitForTimeout(2000);
+  ok(!(await page.evaluate(() => window.__scheduled || [])).some((n) => n.extra && n.extra.route === "rentals/r-soon"), "muted alert types are not sent to the phone");
+  await page.evaluate(() => { window.ER.S.prefs = null; });
+
+  console.log("app lock and settings");
+  await go("settings/account");
+  ok(await page.locator("input[data-change=appLock]").count() === 1 && await page.locator("input[data-change=phoneNotifications]").count() === 1, "My account shows the phone settings (app lock, notifications)");
+  await page.check("input[data-change=appLock]"); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => localStorage.getItem("er_app_lock")) === "1", "app lock turned on after confirming the fingerprint");
+  await page.evaluate(() => { window.__listeners.appStateChange({ isActive: false }); window.__bioFail = true; });
+  await page.evaluate(() => { const d = Date.now; Date.now = () => d() + 120e3; window.__listeners.appStateChange({ isActive: true }); Date.now = d; }); await page.waitForTimeout(200);
+  ok(await page.locator("#appLock").count() === 1, "returning after more than a minute shows the lock screen");
+  ok(await page.evaluate(() => { const r = document.querySelector("#appLock").getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; }), "the lock screen covers the whole app");
+  await page.evaluate(() => { window.__bioFail = false; }); await page.click("#lockUnlock"); await page.waitForTimeout(200);
+  ok(await page.locator("#appLock").count() === 0, "fingerprint unlocks it");
+  await page.uncheck("input[data-change=appLock]"); await page.waitForTimeout(100);
+  ok(await page.evaluate(() => localStorage.getItem("er_app_lock")) === null, "app lock can be turned off");
+  await page.evaluate(() => { window.__notifPerm = "denied"; }); await page.uncheck("input[data-change=phoneNotifications]"); await page.click("input[data-change=phoneNotifications]"); await page.waitForTimeout(200);
+  ok(!(await page.isChecked("input[data-change=phoneNotifications]")), "notifications switch stays off when Android blocks notifications");
+  await page.evaluate(() => { window.__notifPerm = "granted"; });
+
+  console.log("keyboard, status bar, double taps, offline");
+  await reset(); await page.evaluate(() => { document.documentElement.dataset.theme = "light"; }); await page.waitForTimeout(100);
+  ok((await calls("SystemBars", "setStyle")).some((c) => c.args.style === "LIGHT"), "light theme: dark status-bar icons");
+  await reset(); await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; }); await page.waitForTimeout(100);
+  ok((await calls("SystemBars", "setStyle")).some((c) => c.args.style === "DARK"), "dark theme: light status-bar icons");
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  ok(await page.evaluate(() => typeof window.__listeners["kb:keyboardDidShow"] === "function"), "keyboard handled (field kept visible)");
+  const taps = await page.evaluate(async () => { let n = 0; window.ER.actions.__slow = () => new Promise((r) => { n++; setTimeout(r, 300); });
+    const b = document.createElement("button"); b.dataset.act = "__slow"; document.body.appendChild(b); b.click(); b.click(); b.click(); await new Promise((r) => setTimeout(r, 400)); b.click(); await new Promise((r) => setTimeout(r, 350)); b.remove(); return n; });
+  ok(taps === 2, `repeated taps while an action runs are ignored (${taps} runs for 4 taps)`);
+  await ctx.setOffline(true); await page.evaluate(() => window.dispatchEvent(new Event("offline"))); await page.waitForTimeout(100);
+  ok(/No internet connection/.test(await page.locator("#netBanner").innerText().catch(() => "")), "offline banner shown");
+  await ctx.setOffline(false); await page.evaluate(() => window.dispatchEvent(new Event("online"))); await page.waitForTimeout(300);
+  ok(await page.locator("#netBanner").count() === 0, "banner gone when the connection is back");
 
   console.log("e-mail links");
   await page.evaluate(() => { window.__auth = []; const a = window.ER.sb.auth;

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="false"
@@ -40,4 +41,12 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- photos of IDs, driving licences, vehicles and damage (asked the first time the camera is used) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- fingerprint / face unlock for the optional app lock -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- reminders do not need exact alarms: remove the permission the notifications plugin declares -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <!-- the camera is optional: the app still installs on devices without one -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

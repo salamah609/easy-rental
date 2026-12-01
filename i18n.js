@@ -447,6 +447,22 @@ const D = {
   bookAnyway: ["Book anyway", "احجز على أي حال"],
   errSettledLocked: ["This booking has been returned and settled. Only the owner, a manager or finance staff can change its amounts, dates or status.", "هذا الحجز مُرجع ومُسوّى. فقط المالك أو المدير أو موظفو المالية يمكنهم تعديل مبالغه أو تواريخه أو حالته."],
   errReturnBeforePickup: ["The return time cannot be before the pick-up time.", "لا يمكن أن يكون وقت الإرجاع قبل وقت الاستلام."],
+  // ---- mobile app
+  navShort_dashboard: ["Dashboard", "الرئيسية"], navShort_calendar: ["Calendar", "التقويم"], navShort_rentals: ["Bookings", "الحجوزات"], navShort_vehicles: ["Vehicles", "السيارات"],
+  offlineBanner: ["No internet connection. Changes cannot be saved until it is back.", "لا يوجد اتصال بالإنترنت. لا يمكن حفظ التغييرات حتى يعود الاتصال."],
+  thisPhone: ["This phone", "هذا الهاتف"],
+  appLockSetting: ["Unlock with fingerprint", "فتح التطبيق بالبصمة"],
+  appLockHint: ["Ask for your fingerprint (or the phone's screen lock) when the app opens or returns after a minute in the background.", "طلب البصمة (أو قفل شاشة الهاتف) عند فتح التطبيق أو العودة إليه بعد دقيقة في الخلفية."],
+  appLockedTitle: ["Easy Rental is locked", "إيزي رنتال مقفل"], appLockedHint: ["Unlock with your fingerprint or screen lock.", "افتح القفل ببصمتك أو بقفل الشاشة."],
+  unlock: ["Unlock", "فتح القفل"], lockReason: ["Unlock Easy Rental", "فتح إيزي رنتال"],
+  bioUnavailable: ["Set up a fingerprint or a screen lock on this phone first.", "أعدّ بصمة أو قفلاً للشاشة على هذا الهاتف أولاً."],
+  phoneNotifications: ["Notifications on this phone", "الإشعارات على هذا الهاتف"],
+  phoneNotificationsHint: ["New alerts (overdue rentals and payments, insurance, maintenance…) and a reminder one hour before each pick-up and return. Types you muted under Notifications are not sent.", "التنبيهات الجديدة (الإيجارات والدفعات المتأخرة، التأمين، الصيانة…) وتذكير قبل ساعة من كل استلام وإرجاع. لا تُرسل الأنواع التي أوقفتها في الإشعارات."],
+  notifDenied: ["Notifications are turned off for Easy Rental in Android settings.", "الإشعارات متوقفة لتطبيق إيزي رنتال في إعدادات أندرويد."],
+  reminderPickup: ["Pick-up in one hour", "استلام بعد ساعة"], reminderReturn: ["Return due in one hour", "موعد إرجاع بعد ساعة"],
+  reminderBody: ["#{n} {customer} — {car}", "العقد #{n} {customer} — {car}"],
+  addPhotoTitle: ["Add a photo or document", "إضافة صورة أو مستند"], takePhoto: ["Take a photo", "التقاط صورة"],
+  chooseGallery: ["Choose from gallery", "اختيار من المعرض"], chooseFile: ["Choose a file (PDF, document)", "اختيار ملف (PDF، مستند)"],
   bk_call: ["Call", "اتصل"], bk_privacy: ["Your details are shared only with this rental company to process your booking.", "تُشارك بياناتك فقط مع شركة التأجير هذه لمعالجة حجزك."],
 };
 const en = {}, ar = {};

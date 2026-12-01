@@ -3,7 +3,29 @@
 "use strict";
 const ER = (window.ER = window.ER || {});
 const cfg = window.EASY_RENTAL_CONFIG;
-const sb = (ER.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey));
+// Inside the Android app the sign-in session is kept in Android Keystore-encrypted storage instead of the WebView's
+// localStorage (a session saved by an earlier version is moved there once). The website keeps localStorage.
+const secureSessionStore = (() => {
+  const C = window.Capacitor;
+  if (!(C && C.isNativePlatform && C.isNativePlatform() && C.registerPlugin)) return null;
+  const SS = C.registerPlugin("SecureStorage"), key = (k) => "er_session_" + k;
+  const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, del: (k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } } };
+  return {
+    getItem: async (k) => {
+      try {
+        const { data } = await SS.internalGetItem({ prefixedKey: key(k), sync: false });
+        if (data !== null && data !== undefined) return data;
+        const legacy = ls.get(k);
+        if (legacy) { await SS.internalSetItem({ prefixedKey: key(k), data: legacy, sync: false }); ls.del(k); }
+        return legacy;
+      } catch (e) { console.warn("secure storage unavailable", e); return ls.get(k); }
+    },
+    setItem: async (k, v) => { try { await SS.internalSetItem({ prefixedKey: key(k), data: v, sync: false }); ls.del(k); } catch (e) { console.warn("secure storage unavailable", e); try { localStorage.setItem(k, v); } catch { /* ignore */ } } },
+    removeItem: async (k) => { ls.del(k); try { await SS.internalRemoveItem({ prefixedKey: key(k), sync: false }); } catch { /* ignore */ } },
+  };
+})();
+const sb = (ER.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, secureSessionStore ? { auth: { storage: secureSessionStore, persistSession: true } } : undefined));
+ER.secureSession = !!secureSessionStore; ER._sessionStore = secureSessionStore; // (exposed for tests)
 
 // ---------------------------------------------------------------- state
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -58,7 +80,7 @@ ER.langName = (l) => t("lang_" + l); // a language's name in the current UI lang
 ER.langOptions = () => ER.LANGS.map((l) => [l, NATIVE[l]]);
 ER.langSelect = (name, value, attrs = "") => `<select name="${esc(name)}" ${attrs}>${ER.langOptions().map(([v, l]) => `<option value="${v}" lang="${v}" ${v === value ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 ER.dir = (l = S.lang) => (l === "ar" ? "rtl" : "ltr");
-ER.applyLang = () => { document.documentElement.lang = S.lang; document.documentElement.dir = ER.dir(); document.title = t("appName"); };
+ER.applyLang = () => { document.documentElement.lang = S.lang; document.documentElement.dir = ER.dir(); document.title = t("appName"); if (ER.netBanner) ER.netBanner(); };
 // switch the interface language; persist: "device" (sign-in screen) or "account" (signed in: device + user profile)
 ER.setLang = async (lang, persist = "account") => {
   lang = ER.normLang(lang); if (!lang) return;
@@ -150,7 +172,7 @@ ER.custById = (id) => S.customers.find((c) => c.id === id);
 ER.branchById = (id) => S.branches.find((b) => b.id === id);
 ER.memberName = (uid) => { const m = S.members.find((x) => x.user_id === uid); return m ? m.display_name || t("member") : "—"; };
 ER.carName = (c) => (c ? c.name || [c.brand, c.model].filter(Boolean).join(" ") : "—");
-ER.carLabel = (c) => (c ? `${esc(ER.carName(c))} <span class="muted" dir="ltr">${esc(c.plate)}</span>` : "—");
+ER.carLabel = (c) => (c ? `${esc(ER.carName(c))} <span class="muted plate" dir="ltr">${esc(c.plate)}</span>` : "—");
 ER.catName = (cat) => (cat ? (S.lang === "ar" ? cat.name_ar : cat.name_en) : "—");
 ER.inBranch = (row) => !S.branchFilter || !row.branch_id || row.branch_id === S.branchFilter;
 
@@ -266,6 +288,36 @@ ER.selectCompany = async (id) => {
   lsSet("er_branch_co", S.company.id);
   S.cache = {}; S.tables = {};
   await ER.loadCompanyData();
+  ER.subscribeLive();
+};
+
+// ---------------------------------------------------------------- keeping devices in sync
+// Another device (desktop or phone) changed data: refresh, but never while the user is typing, has a dialog open or
+// has unsaved edits in a page form; a pending refresh runs as soon as they are done.
+let syncPending = false, liveChannel = null, liveTimer = null;
+const userBusy = () => {
+  const a = document.activeElement;
+  return ER.sheetOpen() || !!$("#confirmRoot .modal") || !!$("#app form[data-dirty]")
+    || !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest("#app"));
+};
+ER.refreshIfIdle = () => {
+  if (!S.company || !S.session) return;
+  if (userBusy() || !navigator.onLine) { syncPending = true; return; }
+  syncPending = false; ER.invalidate(); ER.reload().catch((e) => console.warn("refresh", e));
+};
+setInterval(() => { if (syncPending) ER.refreshIfIdle(); }, 4000);
+document.addEventListener("input", (e) => { const f = e.target.closest && e.target.closest("#app form"); if (f) f.dataset.dirty = "1"; }, true);
+// Supabase Realtime: changes made on other devices arrive within seconds (needs the tables in the supabase_realtime
+// publication: supabase/pending/20261207000000_realtime_sync.sql). Row-level security applies to every event.
+const LIVE_TABLES = ["rentals", "payments", "cars", "customers", "expenses", "maintenance_records", "car_insurances", "notifications", "booking_requests"];
+ER.subscribeLive = () => {
+  if (liveChannel) { try { sb.removeChannel(liveChannel); } catch { /* ignore */ } liveChannel = null; }
+  if (!S.company || typeof sb.channel !== "function") return;
+  const cid = S.company.id; let ch = sb.channel("company-" + cid);
+  for (const table of LIVE_TABLES) ch = ch.on("postgres_changes", { event: "*", schema: "public", table, filter: `company_id=eq.${cid}` }, () => {
+    clearTimeout(liveTimer); liveTimer = setTimeout(ER.refreshIfIdle, 1200);
+  });
+  liveChannel = ch.subscribe();
 };
 
 ER.CUSTOMER_PAGE = 5000; // customers loaded up front; larger companies search the server
@@ -534,6 +586,16 @@ ER.whatsapp = async (phone, text, meta = {}) => {
     template_key: meta.key || null, rental_id: meta.rental_id || null, customer_id: meta.customer_id || null, created_by: S.user.id }).then(() => {});
 };
 
+// ---------------------------------------------------------------- connection state
+ER.netBanner = () => {
+  let b = $("#netBanner");
+  if (navigator.onLine) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("div"); b.id = "netBanner"; b.className = "net-banner"; b.setAttribute("role", "status"); document.body.appendChild(b); }
+  b.textContent = t("offlineBanner");
+};
+window.addEventListener("offline", ER.netBanner);
+window.addEventListener("online", () => { ER.netBanner(); ER.refreshIfIdle(); });
+
 // ---------------------------------------------------------------- event registries
 ER.actions = {}; ER.forms = {}; ER.changes = {};
 document.addEventListener("click", async (e) => {
@@ -545,7 +607,9 @@ document.addEventListener("click", async (e) => {
   if (act === "close" || act === "closeBg") return ER.closeSheet();
   const fn = ER.actions[act]; if (!fn) return;
   if (el.tagName === "A" && el.getAttribute("href") === "#") e.preventDefault();
-  try { await fn(el, e); } catch (err) { ER.fail(err); }
+  if (el.dataset.busy) return; // a second tap while the first is still running (slow network) does nothing
+  el.dataset.busy = "1";
+  try { await fn(el, e); } catch (err) { ER.fail(err); } finally { delete el.dataset.busy; }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if ($("#confirmRoot .modal")) closeConfirm(false); else if (ER.sheetOpen()) ER.closeSheet(); else if (S.navOpen) { S.navOpen = false; ER.render(); } }

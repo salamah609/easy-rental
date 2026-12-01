@@ -20,6 +20,15 @@ android {
     // Test builds are signed with one persistent test key (kept by the CI workflow, never committed) so each new APK
     // installs over the previous one. Without it Android Studio's default debug key is used. Not for Google Play.
     signingConfigs {
+        // Google Play upload key: only from the environment (GitHub Actions secrets), never from the repository
+        release {
+            if (System.getenv("RELEASE_KEYSTORE")) {
+                storeFile file(System.getenv("RELEASE_KEYSTORE"))
+                storePassword System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
         testKey {
             if (System.getenv("TEST_KEYSTORE")) {
                 storeFile file(System.getenv("TEST_KEYSTORE"))
@@ -34,6 +43,7 @@ android {
             if (System.getenv("TEST_KEYSTORE")) { signingConfig signingConfigs.testKey }
         }
         release {
+            if (System.getenv("RELEASE_KEYSTORE")) { signingConfig signingConfigs.release }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

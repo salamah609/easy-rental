@@ -5,7 +5,7 @@
 name: android
 on:
   push:
-    branches: [main, "android/**"]
+    branches: [main, "android/**", "feature/**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -75,5 +75,59 @@ jobs:
         with:
           name: EasyRental-android-1.0.${{ github.run_number }}
           path: dist/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  # Google Play bundle (.aab), signed with your upload key. Runs only when started by hand (Actions -> android -> Run
+  # workflow) and only if the four repository secrets exist: ANDROID_UPLOAD_KEYSTORE_BASE64, ANDROID_UPLOAD_KEYSTORE_PASSWORD,
+  # ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD (see ANDROID.md). The key is decoded to a temporary file only.
+  aab:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Upload key configured?
+        if: env.HAS_KEY != 'true'
+        run: 'echo "::notice::No upload key secrets, so the Google Play bundle is skipped (see ANDROID.md)."'
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.HAS_KEY == 'true'
+        run: npm ci && scripts/build_www.sh && npx cap sync android
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/wrapper-validation@v4
+        if: env.HAS_KEY == 'true'
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_KEY == 'true'
+      - name: Build the signed bundle
+        if: env.HAS_KEY == 'true'
+        working-directory: android
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          KEY_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          export RELEASE_KEYSTORE="$RUNNER_TEMP/upload.keystore"
+          echo "$KEY_B64" | base64 -d > "$RELEASE_KEYSTORE"
+          ./gradlew --no-daemon bundleRelease
+          rm -f "$RELEASE_KEYSTORE"
+          mkdir -p ../dist && cp app/build/outputs/bundle/release/app-release.aab "../dist/EasyRental-1.0.${{ github.run_number }}.aab"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: EasyRental-play-bundle-1.0.${{ github.run_number }}
+          path: dist/*.aab
           retention-days: 30
           if-no-files-found: error

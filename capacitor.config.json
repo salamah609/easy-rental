@@ -2,7 +2,9 @@
   "appId": "com.salamah.easyrental",
   "appName": "Easy Rental",
   "webDir": "www",
-  "server": { "androidScheme": "https" },
+  "server": {
+    "androidScheme": "https"
+  },
   "android": {
     "allowMixedContent": false,
     "captureInput": false,
@@ -10,6 +12,16 @@
     "backgroundColor": "#1d4ed8"
   },
   "plugins": {
-    "SystemBars": { "insetsHandling": "css", "initialViewportFitValueHint": "cover" }
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    },
+    "Keyboard": {
+      "resizeOnFullScreen": true
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_notify",
+      "iconColor": "#1D4ED8"
+    }
   }
 }
