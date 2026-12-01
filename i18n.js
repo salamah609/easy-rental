@@ -435,6 +435,18 @@ const D = {
   bk_auto: ["Automatic", "أوتوماتيك"], bk_manual: ["Manual", "عادي (يدوي)"],
   bk_conflict: ["Sorry, this car has just been booked. Please choose another one.", "عذراً، تم حجز هذه السيارة للتو. يرجى اختيار سيارة أخرى."],
   bk_rate: ["Too many requests. Please call us.", "طلبات كثيرة. يرجى الاتصال بنا."], bk_invalid: ["Please check your dates and contact details.", "يرجى التحقق من التواريخ وبيانات الاتصال."],
+  // ---- audit fixes (H1, M1–M4)
+  rateRequired: ["Enter the {cur} exchange rate.", "أدخل سعر صرف {cur}."],
+  errRateRange: ["This exchange rate is far from the company's rate. Check the amount and the rate.", "سعر الصرف هذا بعيد جداً عن سعر الشركة. تحقّق من المبلغ وسعر الصرف."],
+  errBaseRate: ["The exchange rate of the base currency must be 1.", "يجب أن يكون سعر صرف العملة الأساسية 1."],
+  rateCheckTitle: ["Check the exchange rate", "تحقّق من سعر الصرف"],
+  rateCheckMsg: ["The {cur} rate {rate} differs by more than 25% from the company rate {conf}. Use it anyway?", "سعر صرف {cur} المُدخل ({rate}) يختلف بأكثر من 25% عن سعر الشركة ({conf}). هل تريد استخدامه؟"],
+  rateUseAnyway: ["Use this rate", "استخدم هذا السعر"],
+  carOverdueTitle: ["Vehicle not returned yet", "السيارة لم تُرجع بعد"],
+  carOverdueMsg: ["This vehicle is still out on contract #{n} ({customer}), due back {due}. You can book it, but the hand-over stays blocked until it is returned. Continue?", "هذه السيارة ما زالت مؤجّرة على العقد #{n} ({customer})، وكان موعد إرجاعها {due}. يمكنك حجزها، لكن التسليم يبقى ممنوعاً حتى إرجاعها. هل تريد المتابعة؟"],
+  bookAnyway: ["Book anyway", "احجز على أي حال"],
+  errSettledLocked: ["This booking has been returned and settled. Only the owner, a manager or finance staff can change its amounts, dates or status.", "هذا الحجز مُرجع ومُسوّى. فقط المالك أو المدير أو موظفو المالية يمكنهم تعديل مبالغه أو تواريخه أو حالته."],
+  errReturnBeforePickup: ["The return time cannot be before the pick-up time.", "لا يمكن أن يكون وقت الإرجاع قبل وقت الاستلام."],
   bk_call: ["Call", "اتصل"], bk_privacy: ["Your details are shared only with this rental company to process your booking.", "تُشارك بياناتك فقط مع شركة التأجير هذه لمعالجة حجزك."],
 };
 const en = {}, ar = {};

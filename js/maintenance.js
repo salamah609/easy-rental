@@ -12,12 +12,28 @@ ER.moneyFields = (prefix, { amount = "", currency, rate, req = false, label } = 
   return `<div class="grid3">
     ${ER.field(label || t("amount"), `<input name="${prefix}amount" type="number" min="0" step="0.01" value="${esc(amount)}" ${req ? "required" : ""}>`, { req })}
     ${ER.field(t("currency"), ER.select(prefix + "currency", ER.currencies().map((c) => [c, c]), cur, `data-change="curRate" data-prefix="${prefix}"`))}
-    ${ER.field(t("exchangeRate"), `<input name="${prefix}rate" type="number" min="0.0001" step="any" value="${esc(rate ?? rates[cur] ?? 1)}" ${cur === ER.baseCur() ? "readonly" : ""}>`, { hint: t("rateHint", { base: ER.baseCur() }) })}
+    ${ER.field(t("exchangeRate"), `<input name="${prefix}rate" type="number" min="0.0001" step="any" value="${esc(cur === ER.baseCur() ? 1 : rate ?? rates[cur] ?? "")}" ${cur === ER.baseCur() ? "readonly" : "required"}>`, { hint: t("rateHint", { base: ER.baseCur() }) })}
   </div>`;
 };
 ER.changes.curRate = (el) => {
   const f = el.form, p = el.dataset.prefix, r = f.elements[p + "rate"];
-  r.value = ER.rates()[el.value] ?? 1; r.readOnly = el.value === ER.baseCur();
+  const base = el.value === ER.baseCur();
+  r.value = base ? 1 : ER.rates()[el.value] ?? ""; r.readOnly = base; r.required = !base;
+};
+// Exchange rate of an amount entered in another currency (units per 1 base unit). The base currency is always 1. A missing rate is
+// refused (it used to fall back to 1, recording e.g. LBP 895,000 as USD 895,000); a rate more than 10x away from the company's
+// configured rate is refused (the database enforces the same); more than 25% away asks for confirmation. Returns null if cancelled.
+ER.readRate = async (cur, raw, hasAmount = true) => {
+  if (!cur || cur === ER.baseCur()) return 1;
+  const conf = num(ER.rates()[cur]);
+  if (!hasAmount) return conf > 0 ? conf : 1; // no amount: the rate is irrelevant, keep the configured one
+  const r = raw === "" || raw === null || raw === undefined ? NaN : Number(raw);
+  if (!Number.isFinite(r) || r <= 0) throw new Error(t("rateRequired", { cur }));
+  if (conf > 0) {
+    if (r > conf * 10 || r < conf / 10) throw new Error(t("errRateRange", { cur, rate: ER.fmtNum(conf, 4) }));
+    if (Math.abs(r - conf) / conf > 0.25 && !(await ER.confirm({ title: t("rateCheckTitle"), message: t("rateCheckMsg", { cur, rate: ER.fmtNum(r, 4), conf: ER.fmtNum(conf, 4) }), confirmText: t("rateUseAnyway") }))) return null;
+  }
+  return r;
 };
 const methods = (withUnpaid) => ["cash", "bank", "card", "cheque", "other"].concat(withUnpaid ? ["unpaid"] : []).map((m) => [m, t("pm_" + m)]);
 ER.methods = methods;
@@ -143,8 +159,9 @@ ER.changes["form:mRecordForm"] = (el) => {
 ER.forms.mRecordForm = async (f) => {
   const fd = new FormData(f); const id = f.dataset.id;
   const row = { car_id: fd.get("car_id"), category_id: fd.get("category_id"), service_date: fd.get("service_date"), odometer_km: ER.optNum(fd.get("odometer_km")),
-    description: ER.optStr(fd.get("description")), cost: num(fd.get("c_amount")), currency: fd.get("c_currency"), exchange_rate: num(fd.get("c_rate")) || 1,
+    description: ER.optStr(fd.get("description")), cost: num(fd.get("c_amount")), currency: fd.get("c_currency"), exchange_rate: await ER.readRate(fd.get("c_currency"), fd.get("c_rate"), num(fd.get("c_amount")) > 0),
     payment_method: fd.get("payment_method"), garage: ER.optStr(fd.get("garage")), next_due_date: ER.optStr(fd.get("next_due_date")), next_due_km: ER.optNum(fd.get("next_due_km")) };
+  if (row.exchange_rate === null) return;
   const car = ER.carById(row.car_id);
   if (row.odometer_km !== null && car && car.odometer_km !== null && row.odometer_km < car.odometer_km - 100000) throw new Error(t("odometerTooLow"));
   let rid = id;
@@ -289,7 +306,8 @@ ER.forms.insForm = async (f) => {
   const fd = new FormData(f); const id = f.dataset.id;
   const row = { car_id: fd.get("car_id"), kind: fd.get("kind"), insurer: ER.optStr(fd.get("insurer")), policy_no: ER.optStr(fd.get("policy_no")),
     start_date: fd.get("start_date"), end_date: fd.get("end_date"), payment_date: ER.optStr(fd.get("payment_date")), payment_method: fd.get("payment_method"),
-    cost: ER.optNum(fd.get("p_amount")), currency: fd.get("p_currency"), exchange_rate: num(fd.get("p_rate")) || 1, notes: ER.optStr(fd.get("notes")) };
+    cost: ER.optNum(fd.get("p_amount")), currency: fd.get("p_currency"), exchange_rate: await ER.readRate(fd.get("p_currency"), fd.get("p_rate"), num(fd.get("p_amount")) > 0), notes: ER.optStr(fd.get("notes")) };
+  if (row.exchange_rate === null) return;
   if (row.end_date < row.start_date) throw new Error(t("insEndBefore"));
   let iid = id;
   if (id) ER.check(await sb.from("car_insurances").update(row).eq("id", id));

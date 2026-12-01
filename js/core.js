@@ -178,6 +178,11 @@ ER.errMsg = (e) => {
   if (hint === "exceeds_paid") return t("exceedsPaid");
   if (hint === "phone_required") return t("phoneRequiredForWa");
   if (hint === "invalid_phone") return t("invalidPhone");
+  if (hint === "base_rate") return t("errBaseRate");
+  if (hint === "rate_range") return t("errRateRange");
+  if (hint === "settled_locked") return t("errSettledLocked");
+  if (hint === "car_has_bookings") return t("carHasHistory");
+  if (/rentals_return_after_pickup/.test(msg)) return t("errReturnBeforePickup");
   for (const [re, key] of SERVER_ERRORS) if (re.test(msg)) return t(key); // specific messages first
   if (code === "23505") return t("errDuplicate");
   if (code === "42501" || /row-level security|permission denied/.test(msg)) return t("errForbidden");
@@ -197,6 +202,8 @@ const SERVER_ERRORS = [
   [/too many requests/i, "errRateLimited"], [/too many companies/i, "errTooManyCompanies"], [/name too long/i, "errNameTooLong"],
   [/booking is cancelled/i, "errBookingCancelled"], [/invalid schedule/i, "errInvalidSchedule"], [/no price for that billing cycle/i, "errNoPrice"],
   [/invoice not found|member not found|^not found$|booking not available/i, "notFound"], [/invoice is void/i, "errInvoiceVoid"], [/add your mobile number first/i, "phoneRequiredForWa"],
+  [/exchange rate of the base currency must be 1/i, "errBaseRate"], [/exchange rate is far from/i, "errRateRange"],
+  [/booking is returned and settled/i, "errSettledLocked"], [/vehicle has bookings/i, "carHasHistory"],
   [/^forbidden$|^permission denied$/i, "errForbidden"], [/invalid (dates|cycle|status|timestamp|token)|unknown (plan|feature|provider)/i, "errInvalid"],
   [/invalid contact details|invalid email/i, "invalidEmail"],
   [/Invalid login credentials/i, "errLogin"], [/Email not confirmed/i, "errEmailNotConfirmed"], [/User already registered|already been registered/i, "errUserExists"],
@@ -409,7 +416,9 @@ ER.sheet = (title, body, opts = {}) => {
     <div class="sheet-head"><h3 id="sheetTitle">${esc(title)}</h3><button class="x" data-act="close" aria-label="${ER.tt("close")}">×</button></div>
     <div class="sheet-body">${body}</div></div></div>`;
   const first = $("#modalRoot .sheet-body input:not([type=hidden]), #modalRoot .sheet-body select, #modalRoot .sheet-body textarea, #modalRoot .sheet-body button");
-  if (first && !opts.noFocus) setTimeout(() => first.focus({ preventScroll: true }), 30);
+  // focus the first field, unless the user already tapped/typed into the dialog (a late focus on a slow phone
+  // would otherwise move their typing into the first field)
+  if (first && !opts.noFocus) setTimeout(() => { const sh = $("#modalRoot .sheet"); if (first.isConnected && !(sh && sh.contains(document.activeElement))) first.focus({ preventScroll: true }); }, 30);
   if (opts.after) opts.after();
 };
 ER.closeSheet = () => { $("#modalRoot").innerHTML = ""; if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true }); };

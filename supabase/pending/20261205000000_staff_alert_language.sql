@@ -2,7 +2,7 @@
 -- The language a user picks in the app is saved on their account (auth user metadata "lang", set by the app itself, no new
 -- table or column). Staff deliveries use it, falling back to the company's default language as before. Customer messages
 -- are unchanged (they follow the booking's contract language). Only the language of queued staff alerts changes.
--- Rollback: re-run the private.queue_deliveries() definition from 20261202000000_round4.sql and drop private.member_lang.
+-- Rollback: supabase/rollback/20261205_staff_alert_language_rollback.sql (verified to restore the previous definition exactly).
 
 -- a member's language: their saved choice if it is a supported language, else the company default
 create or replace function private.member_lang(meta jsonb, company_locale text) returns text

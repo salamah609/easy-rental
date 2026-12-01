@@ -82,6 +82,92 @@ begin
   return n;
 end $$;
 revoke execute on function private.queue_deliveries() from public, anon, authenticated;
+create or replace function private.check_exchange_rate() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare s jsonb; base text; conf numeric; amt numeric; raw text;
+begin
+  if new.currency is null or new.exchange_rate is null then return new; end if;
+  raw := coalesce(to_jsonb(new)->>'amount', to_jsonb(new)->>'cost');
+  amt := case when raw ~ '^-?[0-9]+(\.[0-9]+)?$' then raw::numeric else null end;
+  if coalesce(amt, 0) = 0 then return new; end if;
+  select coalesce(c.settings, '{}'::jsonb) into s from public.companies c where c.id = new.company_id;
+  base := coalesce(nullif(s->>'base_currency', ''), 'USD');
+  if new.currency = base then
+    if new.exchange_rate <> 1 then
+      raise exception 'exchange rate of the base currency must be 1' using errcode = '23514', hint = 'base_rate';
+    end if;
+    return new;
+  end if;
+  raw := s->'exchange_rates'->>new.currency;
+  conf := case when raw ~ '^[0-9]+(\.[0-9]+)?$' then raw::numeric else null end;
+  if conf > 0 and (new.exchange_rate > conf * 10 or new.exchange_rate < conf / 10) then
+    raise exception 'exchange rate is far from the company rate (% %, configured %)', new.exchange_rate, new.currency, conf
+      using errcode = '23514', hint = 'rate_range';
+  end if;
+  return new;
+end $$;
+revoke execute on function private.check_exchange_rate() from public, anon, authenticated;
+drop trigger if exists payments_rate_check on public.payments;
+create trigger payments_rate_check before insert or update of currency, exchange_rate, amount on public.payments
+  for each row execute function private.check_exchange_rate();
+drop trigger if exists expenses_rate_check on public.expenses;
+create trigger expenses_rate_check before insert or update of currency, exchange_rate, amount on public.expenses
+  for each row execute function private.check_exchange_rate();
+drop trigger if exists maintenance_records_rate_check on public.maintenance_records;
+create trigger maintenance_records_rate_check before insert or update of currency, exchange_rate, cost on public.maintenance_records
+  for each row execute function private.check_exchange_rate();
+drop trigger if exists car_insurances_rate_check on public.car_insurances;
+create trigger car_insurances_rate_check before insert or update of currency, exchange_rate, cost on public.car_insurances
+  for each row execute function private.check_exchange_rate();
+create or replace function private.can_edit_settled(cid uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.memberships m where m.company_id = cid and m.user_id = (select auth.uid()) and m.role in ('owner', 'manager'))
+      or private.has_perm(cid, 'finance.manage')
+$$;
+revoke execute on function private.can_edit_settled(uuid) from public, anon;
+grant execute on function private.can_edit_settled(uuid) to authenticated;
+create or replace function private.rentals_settled_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.status <> 'returned' or (select auth.uid()) is null then return new; end if;
+  if (new.status, new.car_id, new.pickup_at, new.return_due_at, new.actual_return_at, new.daily_rate, new.deposit, new.extra_charges,
+      new.total, new.km_per_day, new.extra_km_rate, new.out_km, new.in_km, new.extra_km_charge, new.deposit_deduction, new.pricing_mode,
+      new.unit_rate, new.units, new.rental_amount, new.discount, new.late_fee, new.charges)
+     is distinct from
+     (old.status, old.car_id, old.pickup_at, old.return_due_at, old.actual_return_at, old.daily_rate, old.deposit, old.extra_charges,
+      old.total, old.km_per_day, old.extra_km_rate, old.out_km, old.in_km, old.extra_km_charge, old.deposit_deduction, old.pricing_mode,
+      old.unit_rate, old.units, old.rental_amount, old.discount, old.late_fee, old.charges)
+     and not private.can_edit_settled(old.company_id) then
+    raise exception 'booking is returned and settled: only the owner, a manager or finance can change it'
+      using errcode = '42501', hint = 'settled_locked';
+  end if;
+  return new;
+end $$;
+revoke execute on function private.rentals_settled_guard() from public, anon, authenticated;
+drop trigger if exists rentals_settled_guard on public.rentals;
+create trigger rentals_settled_guard before update on public.rentals
+  for each row execute function private.rentals_settled_guard();
+alter table public.rentals drop constraint if exists rentals_return_after_pickup;
+alter table public.rentals add constraint rentals_return_after_pickup
+  check (actual_return_at is null or actual_return_at >= pickup_at) not valid;
+do $$ begin
+  if not exists (select 1 from public.rentals where actual_return_at < pickup_at) then
+    alter table public.rentals validate constraint rentals_return_after_pickup;
+  end if;
+end $$;
+create or replace function private.cars_delete_guard() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.companies where id = old.company_id)
+     and exists (select 1 from public.rentals where car_id = old.id and company_id = old.company_id) then
+    raise exception 'vehicle has bookings: mark it Sold or Out of service instead' using errcode = '23503', hint = 'car_has_bookings';
+  end if;
+  return old;
+end $$;
+revoke execute on function private.cars_delete_guard() from public, anon, authenticated;
+drop trigger if exists cars_delete_guard on public.cars;
+create trigger cars_delete_guard before delete on public.cars
+  for each row execute function private.cars_delete_guard();
 create or replace function pg_temp.as_user(uid uuid) returns void language plpgsql as $$
 begin
 execute 'reset role';
@@ -612,6 +698,104 @@ perform pg_temp.ok((select count(*) from public.notification_deliveries where co
 'English-speaking manager gets e-mail and WhatsApp alerts in English');
 perform pg_temp.ok((select count(*) from public.notification_deliveries where company_id = ca and audience = 'staff' and user_id = uo and payload->>'lang' = 'ar') = 2,
 'Arabic-speaking owner gets them in Arabic');
+end $$;
+do $$
+declare
+uo uuid := gen_random_uuid(); ur uuid := gen_random_uuid(); ua uuid := gen_random_uuid(); um uuid := gen_random_uuid();
+ca uuid; car uuid; car2 uuid; r uuid; ra uuid; p uuid; mc uuid; err text; hint text; n int;
+begin
+if to_regprocedure('private.check_exchange_rate()') is null then raise notice 'skipped: audit fixes not installed'; return; end if;
+insert into auth.users (id, email, aud, role, instance_id) select x, x || '@test.local', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'
+from unnest(array[uo, ur, ua, um]) x;
+perform pg_temp.as_user(uo); ca := public.create_company('Audit Co', '$', 'en', 'Owner');
+perform pg_temp.as_admin();
+update public.companies set plan = 'enterprise', settings = settings || '{"exchange_rates":{"LBP":89500}}' where id = ca;
+insert into public.memberships (company_id, user_id, role, display_name) values (ca, ur, 'receptionist', 'Recep'), (ca, ua, 'accountant', 'Acc'), (ca, um, 'manager', 'Mgr');
+perform pg_temp.as_user(uo);
+insert into public.cars (company_id, name, plate, daily_rate) values (ca, 'Kia', 'AF-1', 50) returning id into car;
+insert into public.rentals (company_id, car_id, customer_name, status, pickup_at, return_due_at, start_date, due_date, daily_rate, rental_amount, deposit, created_by)
+values (ca, car, 'Client', 'active', now() - interval '3 days', now() + interval '1 day', current_date, current_date, 50, 200, 100, uo) returning id into r;
+perform pg_temp.as_user(ur);
+begin insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'payment', 'cash', 'LBP', 1, 895000); hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'rate_range', 'LBP 895,000 at rate 1 refused (was recorded as USD 895,000)');
+perform pg_temp.ok((select paid_total from public.rentals where id = r) = 0, 'nothing added to the booking');
+insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'payment', 'cash', 'LBP', 89500, 895000) returning id into p;
+perform pg_temp.ok((select amount_base from public.payments where id = p) = 10 and (select paid_total from public.rentals where id = r) = 10, 'LBP 895,000 at 89,500 = USD 10.00 paid');
+insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'payment', 'cash', 'LBP', 100000, 1000000);
+perform pg_temp.ok((select paid_total from public.rentals where id = r) = 20, 'market rate within range (100,000) accepted: USD 10.00');
+begin insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'payment', 'cash', 'USD', 0.01, 10); hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'base_rate', 'USD at rate 0.01 refused (would count USD 10 as USD 1,000)');
+insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'payment', 'cash', 'USD', 1, 30);
+perform pg_temp.ok((select paid_total from public.rentals where id = r) = 50, 'USD at rate 1 accepted');
+insert into public.payments (company_id, rental_id, kind, method, currency, exchange_rate, amount) values (ca, r, 'deposit_in', 'cash', 'EUR', 0.9, 90);
+perform pg_temp.ok((select deposit_held from public.rentals where id = r) = 100, 'currency without a configured rate: any positive rate (EUR 90 at 0.9 = USD 100)');
+perform pg_temp.as_user(uo);
+update public.payments set voided_at = now(), void_reason = 'test' where id = p;
+perform pg_temp.ok((select paid_total from public.rentals where id = r) = 40, 'void still works and reverses the ledger');
+begin insert into public.expenses (company_id, category, amount, currency, exchange_rate, method, expense_date) values (ca, 'fuel', 2000000, 'LBP', 1, 'cash', current_date); hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'rate_range', 'expense in LBP at rate 1 refused');
+insert into public.expenses (company_id, category, amount, currency, exchange_rate, method, expense_date) values (ca, 'fuel', 1790000, 'LBP', 89500, 'cash', current_date);
+perform pg_temp.ok((select amount_base from public.expenses where company_id = ca and currency = 'LBP') = 20, 'expense LBP 1,790,000 = USD 20.00');
+select id into mc from public.maintenance_categories where company_id = ca limit 1;
+begin insert into public.maintenance_records (company_id, car_id, category_id, service_date, cost, currency, exchange_rate) values (ca, car, mc, current_date, 4475000, 'LBP', 1); hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'rate_range', 'maintenance cost in LBP at rate 1 refused');
+insert into public.maintenance_records (company_id, car_id, category_id, service_date, cost, currency, exchange_rate) values (ca, car, mc, current_date, 0, 'LBP', 1);
+perform pg_temp.ok(true, 'maintenance record without a cost is not checked');
+begin insert into public.car_insurances (company_id, car_id, kind, start_date, end_date, cost, currency, exchange_rate) values (ca, car, 'CP', current_date, current_date + 365, 100, 'USD', 89500); hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'base_rate', 'insurance cost in USD with a non-1 rate refused');
+begin update public.rentals set status = 'returned', actual_return_at = pickup_at - interval '1 hour' where id = r; err := 'accepted';
+exception when others then err := sqlerrm; end;
+perform pg_temp.ok(err like '%rentals_return_after_pickup%', 'return time before pick-up refused');
+perform pg_temp.as_user(ur);
+update public.rentals set status = 'returned', actual_return_at = now(), in_km = null, total = 200 where id = r;
+perform pg_temp.ok((select status from public.rentals where id = r) = 'returned', 'receptionist can return a car');
+begin update public.rentals set total = 1 where id = r; hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'settled_locked' and (select total from public.rentals where id = r) = 200, 'receptionist cannot change the total of a settled booking');
+begin update public.rentals set status = 'active' where id = r; hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'settled_locked', 'receptionist cannot reopen a returned booking');
+begin update public.rentals set actual_return_at = now() - interval '1 day' where id = r; hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'settled_locked', 'receptionist cannot change the return time');
+update public.rentals set notes = 'customer called', customer_phone = '+96170000000' where id = r;
+perform pg_temp.ok((select notes from public.rentals where id = r) = 'customer called', 'receptionist can still edit notes and contact details');
+insert into public.payments (company_id, rental_id, kind, method, amount) values (ca, r, 'payment', 'cash', 160);
+perform pg_temp.ok((select paid_total from public.rentals where id = r) = 200, 'receptionist can still record the final payment (ledger total recalculated)');
+perform pg_temp.as_user(ua);
+update public.rentals set discount = 10, total = 190 where id = r;
+perform pg_temp.ok((select total from public.rentals where id = r) = 200, 'accountant without rentals.manage: no change (default permissions)');
+perform pg_temp.as_admin();
+insert into public.role_permissions (company_id, role, permission) values (ca, 'accountant', 'rentals.manage') on conflict do nothing;
+perform pg_temp.as_user(ua);
+update public.rentals set discount = 10, total = 190 where id = r;
+perform pg_temp.ok((select total from public.rentals where id = r) = 190, 'accountant (finance.manage) can correct a settled booking');
+perform pg_temp.as_user(um);
+update public.rentals set late_fee = 5, total = 195 where id = r;
+perform pg_temp.ok((select total from public.rentals where id = r) = 195, 'manager can correct a settled booking');
+perform pg_temp.as_user(uo);
+update public.rentals set status = 'active', actual_return_at = null where id = r;
+perform pg_temp.ok((select status from public.rentals where id = r) = 'active', 'owner can reopen a returned booking');
+select count(*) into n from public.audit_log where table_name = 'rentals' and record_id::text = r::text and action = 'UPDATE';
+perform pg_temp.ok(n >= 4, 'every change is in the audit log');
+insert into public.cars (company_id, name, plate, daily_rate) values (ca, 'Rio', 'AF-2', 40) returning id into car2;
+insert into public.rentals (company_id, car_id, customer_name, status, pickup_at, return_due_at, start_date, due_date, daily_rate, rental_amount, created_by)
+values (ca, car2, 'Gone', 'reserved', now() + interval '5 days', now() + interval '6 days', current_date, current_date, 40, 40, uo) returning id into ra;
+update public.rentals set status = 'cancelled', cancel_reason = 'x' where id = ra;
+begin delete from public.cars where id = car2; hint := 'accepted';
+exception when others then get stacked diagnostics hint = pg_exception_hint; end;
+perform pg_temp.ok(hint = 'car_has_bookings' and exists (select 1 from public.rentals where id = ra), 'vehicle with a (cancelled) booking cannot be deleted; booking kept');
+delete from public.rentals where id = ra;
+delete from public.cars where id = car2;
+perform pg_temp.ok(not exists (select 1 from public.cars where id = car2), 'vehicle without bookings can still be deleted');
+perform pg_temp.as_admin();
+delete from public.companies where id = ca;
+perform pg_temp.ok(not exists (select 1 from public.cars where company_id = ca), 'company deletion cascade still works');
 end $$;
 select 'all pending SQL applied in order; all database suites passed (rolled back)' as result;
 rollback;

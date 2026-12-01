@@ -79,7 +79,11 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   ok(d.cars.length === 1 && d.cars[0].plate === "B 123456", "vehicle saved");
   if (d.cars.length !== 1) { // diagnostics, then stop cleanly instead of crashing on undefined
     console.log("vehicle not saved: url=" + page.url() + " dialog=" + await page.evaluate(() => !!document.querySelector("#modalRoot #carForm"))
-      + " formError=" + JSON.stringify(await page.evaluate(() => (document.querySelector("#carForm .form-err") || {}).textContent || "")) + " jsErrors=" + JSON.stringify(errors));
+      + " formError=" + JSON.stringify(await page.evaluate(() => (document.querySelector("#carForm .form-err") || {}).textContent || "")) + " jsErrors=" + JSON.stringify(errors)
+      // which fields blocked the browser's form validation, what they held, and whether the app's submit handler ran
+      + " invalid=" + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("#carForm :invalid")].map((e) => `${e.name}=${JSON.stringify(e.value)} (${e.validationMessage})`)))
+      + " filled=" + JSON.stringify(await page.evaluate(() => ["name", "plate", "daily_rate", "ins_CP_start", "ins_CP_end"].map((n) => { const e = document.querySelector(`#carForm [name=${n}]`); return n + "=" + (e ? e.value : "missing"); })))
+      + " submits=" + JSON.stringify(await page.evaluate(() => [window.ER.submits || 0, window.ER.submitsBusy || 0, document.querySelectorAll("#modalRoot .modal").length, document.querySelectorAll("#confirmRoot .modal").length])));
     throw new Error("vehicle workflow could not start");
   }
   ok(d.car_insurances.length === 1, "mandatory CP insurance saved with vehicle");
