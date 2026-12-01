@@ -127,6 +127,13 @@ const ok = (cond, msg) => { checks++; if (!cond) { fails.push(msg); console.log(
   await book("car-free"); await page.waitForTimeout(400);
   ok(await page.locator("#confirmRoot .confirm").count() === 0 && await count() === before + 1, "car not overdue: no warning");
 
+  // ---------------------------------------------------------------- dialog auto-focus must not steal focus from the user
+  console.log("dialog focus");
+  await page.evaluate(() => { window.ER.actions.expForm({ dataset: {} }); const f = document.querySelector("#expForm [name=x_amount]"); f.focus(); }); // user taps a field at once
+  await page.keyboard.type("123"); await page.waitForTimeout(80); await page.keyboard.type("4"); // the 30 ms auto-focus has fired in between
+  ok(await page.inputValue("#expForm [name=x_amount]") === "1234", "typing stays in the field the user chose when the dialog's auto-focus fires");
+  await page.click("#modalRoot [data-act=close]").catch(() => {});
+
   // ---------------------------------------------------------------- new database rules: translated messages
   console.log("messages for the new database rules");
   for (const lang of ["en", "ar"]) {

@@ -423,7 +423,9 @@ ER.sheet = (title, body, opts = {}) => {
     <div class="sheet-head"><h3 id="sheetTitle">${esc(title)}</h3><button class="x" data-act="close" aria-label="${ER.tt("close")}">×</button></div>
     <div class="sheet-body">${body}</div></div></div>`;
   const first = $("#modalRoot .sheet-body input:not([type=hidden]), #modalRoot .sheet-body select, #modalRoot .sheet-body textarea, #modalRoot .sheet-body button");
-  if (first && !opts.noFocus) setTimeout(() => first.focus({ preventScroll: true }), 30);
+  // focus the first field, unless the user already tapped/typed into the dialog (a late focus on a slow phone
+  // would otherwise move their typing into the first field)
+  if (first && !opts.noFocus) setTimeout(() => { const sh = $("#modalRoot .sheet"); if (first.isConnected && !(sh && sh.contains(document.activeElement))) first.focus({ preventScroll: true }); }, 30);
   if (opts.after) opts.after();
 };
 ER.closeSheet = () => { $("#modalRoot").innerHTML = ""; if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true }); };
