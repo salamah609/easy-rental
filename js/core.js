@@ -59,8 +59,9 @@ ER.setLang = async (lang, persist = "account") => {
   if (persist !== "account" || !S.user) return;
   if ((S.user.user_metadata || {}).lang === lang) return;
   S.user.user_metadata = { ...(S.user.user_metadata || {}), lang };
-  const { error } = await sb.auth.updateUser({ data: { lang } });
-  if (error) console.warn("language preference not saved", error);
+  // saving the preference must never interrupt the app (offline, expired session): the device keeps the choice either way
+  try { const { error } = await sb.auth.updateUser({ data: { lang } }); if (error) console.warn("language preference not saved", error); }
+  catch (e) { console.warn("language preference not saved", e); }
 };
 // document language picker shown above a document (receipt, invoice, inspection report, export); each button re-runs `act` with data-lang
 ER.docLang = (el, fallback) => ER.normLang(el && el.dataset && el.dataset.lang) || ER.normLang(fallback) || S.lang;

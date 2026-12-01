@@ -54,7 +54,7 @@ const ROUTES = ["dashboard", "calendar?view=month", "rentals", "bookings", "cust
     db.rentals.push({ id: "r-i18n", company_id: "c-1", car_id: "car-i18n", customer_id: "cu-i18n", customer_name: "جورج خوري", customer_phone: "+961 70 123 456", status: "active", contract_no: 501,
       contract_language: "en", pickup_at: iso(-48), return_due_at: iso(48), start_date: iso(-48).slice(0, 10), due_date: iso(48).slice(0, 10), daily_rate: 40, rental_amount: 160, deposit: 200, out_km: 52000, out_fuel: 6,
       charges: [], extensions: [], discount: 0, late_fee: 0, extra_km_charge: 0, paid_total: 100, deposit_held: 200, out_damages: [], in_damages: [], created_by: "u-owner", created_at: iso(-50) });
-    db.payments.push({ id: "p-i18n", company_id: "c-1", rental_id: "r-i18n", kind: "payment", method: "cash", currency: "USD", amount: 100, amount_base: 100, exchange_rate: 1, receipt_no: 77, paid_at: iso(-47), created_by: "u-owner", created_at: iso(-47) });
+    db.payments.push({ id: "p-i18n", company_id: "c-1", rental_id: "r-i18n", kind: "payment", method: "cash", currency: "USD", amount: 100, amount_base: 100, exchange_rate: 1, receipt_no: 77, paid_at: iso(-0.05), created_by: "u-owner", created_at: iso(-0.05) });
     db.inspections.push({ id: "in-i18n", company_id: "c-1", rental_id: "r-i18n", car_id: "car-i18n", kind: "pickup", performed_at: iso(-48), odometer_km: 52000, fuel_level: 6, damages: [{ zone: "front_bumper", type: "scratch", note: "خدش صغير" }],
       accessories: { spare_tire: true }, photos: [], employee_name: "Owner", exterior_condition: "good", interior_condition: "good" });
     db.platform_settings = db.platform_settings || [{ id: 1, card_payments_enabled: false, bank_instructions: "IBAN LB00 TEST", support_contact: "billing@test.local" }];
@@ -118,6 +118,16 @@ const ROUTES = ["dashboard", "calendar?view=month", "rentals", "bookings", "cust
   await page.fill("#authForm [name=email]", "owner@test.local"); await page.fill("#authForm [name=password]", "password123");
   await page.click("#authForm button[type=submit]"); await page.waitForSelector(".layout", { timeout: 8000 }); await page.waitForTimeout(300);
   ok((await html()).lang === "en" && (await meta()).lang === "en", "language chosen on the sign-in screen is kept and saved after sign-in");
+  // saving the preference fails (network drops during sign-in): the user still gets in, in the chosen language
+  await page.click(".side-foot [data-act=logout]"); await page.waitForSelector("#authForm");
+  await page.evaluate(() => { window.ER.sb.auth.updateUser = async () => { throw new TypeError("Failed to fetch"); }; });
+  await page.click("[data-act=lang]"); await page.waitForTimeout(150);
+  await page.fill("#authForm [name=email]", "owner@test.local"); await page.fill("#authForm [name=password]", "password123");
+  await page.click("#authForm button[type=submit]");
+  ok(await page.waitForSelector(".layout", { timeout: 8000 }).then(() => true).catch(() => false), "network failure while saving the language does not block sign-in");
+  ok((await html()).lang === "ar", "chosen language applied even though it could not be saved");
+  await page.reload(); await page.waitForSelector(".layout"); // restores the mock (preference on the account is still English)
+  ok((await html()).lang === "en", "account preference unchanged after the failed save");
 
   // ---------------------------------------------------------------- every screen in both languages
   await seed(); await page.waitForTimeout(300);
