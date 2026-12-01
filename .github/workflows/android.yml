@@ -66,7 +66,9 @@ jobs:
           "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label)" | tee badging.txt
           grep -q "package: name='com.salamah.easyrental'" badging.txt
           grep -q "versionCode='${{ github.run_number }}'" badging.txt
-          "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > signature.txt 2>&1 || { cat signature.txt; exit 1; }
+          cat signature.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" signature.txt
           mkdir -p dist && cp "$APK" "dist/EasyRental-1.0.${{ github.run_number }}-test.apk"
           ls -la dist
       - uses: actions/upload-artifact@v4
